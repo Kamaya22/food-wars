@@ -1,0 +1,336 @@
+# Food Wars — Plan 4 : Couche de présentation — Design
+
+**Date** : 2026-08-02
+**Statut** : validé, prêt pour writing-plans
+**Portée** : rendre le jeu **jouable à la main**. Le cœur, le réseau et le transport réel
+sont livrés et testés (129 tests Godot, 9 tests Node), mais le dépôt ne contient
+**aucune scène** : `run/main_scene` est vide. Ce design pose la frontière
+présentation ↔ réseau ↔ cœur, l'arbre de scènes, et le découpage des tickets
+`food-wars-021` à `food-wars-024`.
+
+Ce design prolonge la §6 de `2026-07-19-food-wars-architecture-design.md`
+(arborescence `presentation/` : `scenes/`, `ui/`, `view_models/`, `input/`) et
+consomme les couches livrées par
+`2026-07-23-food-wars-networking-design.md` et
+`2026-07-23-food-wars-networking-realtransport-design.md`.
+
+## Décisions verrouillées (brainstorming)
+
+- **Ambition visuelle** : **grey-box fonctionnel**. Uniquement des `Control`
+  natifs (`Button`, `VBoxContainer`, `ItemList`, `Label`). Zéro asset, zéro
+  `Theme`, zéro animation. La direction artistique reste hors périmètre
+  (architecture §9).
+- **Propriété de la session** : un **autoload `MatchSession` (`Node`)** détient
+  `ContentDB`, le transport et la `NetSession`, et porte la seule boucle de frame
+  du projet. Il survit au changement de scène lobby → match.
+- **Mode local** : `MatchSession.start_local()` monte la boucle hôte + invité
+  factice sur `InMemoryTransport.pair()`. Une seule instance Godot, aucun relais,
+  et le chemin de code exercé reste celui du vrai réseau — indispensable pour
+  itérer sur les écrans.
+- **Tests** : toute la logique vit dans des **presenters `RefCounted` purs**
+  couverts par GUT headless ; les `.tscn` ne gardent que du câblage, vérifié par
+  la checklist manuelle.
+
+---
+
+## 1. La frontière, et comment elle est vérifiée
+
+Le principe non négociable de l'architecture — *la logique de jeu ne connaît ni le
+rendu, ni le réseau* — se traduit ici en trois règles mécaniquement vérifiables :
+
+1. **`core/` n'est pas modifié.** Aucun `Node`, aucun `get_tree()`, aucun
+   `preload` de scène n'y apparaît. Le plan en fait un critère : un `grep` sur
+   `core/` doit rester muet sur `extends Node`, `get_tree`, `.tscn`.
+2. **Aucun écran n'importe `GameCore`, `GameState`, `Protocol`, `Reconciler` ni
+   un transport.** Les `.tscn` et les presenters ne parlent qu'à `MatchSession`
+   et à un `ContentDB` en lecture seule. `presentation/match_session.gd` est le
+   **seul** fichier de `presentation/` autorisé à connaître ces types — c'est sa
+   raison d'être : quelqu'un doit appeler `GameCore.start_match()` avec la seed
+   du relais, comme le fait `scripts/net_smoke.gd`. Toute la frontière tient donc
+   dans un fichier, et le plan en fait un critère : `grep` de `GameCore` dans
+   `presentation/` ne doit remonter que `match_session.gd`.
+3. **Un seul canal dans chaque sens.**
+
+```
+MatchSession.view()  ──►  presenter (pur)  ──►  Control natifs
+Control natifs  ──►  presenter (pur)  ──►  MatchSession.submit(intent)
+```
+
+Les écrans **ne savent pas** s'ils tournent chez l'hôte ou chez l'invité. C'est
+toute la raison d'être de la façade : `MatchSession` absorbe l'asymétrie
+`host_view()` / `reconciler.current_view()` et `host_apply_local()` /
+`send_intent()`.
+
+---
+
+## 2. `MatchSession` — autoload `Node`
+
+Enregistré comme autoload dans `project.godot`. Fichier :
+`presentation/match_session.gd`.
+
+### API consommée par les scènes
+
+| Membre | Rôle |
+|---|---|
+| `start_local()` | Session hôte sur `InMemoryTransport` + adversaire factice |
+| `create_room(url)` | `WebSocketTransport.connect_create(url)` ; le code arrive par `room_created` |
+| `join_room(url, code)` | `WebSocketTransport.connect_join(url, code)` |
+| `view() -> Dictionary` | `host_view()` si hôte, `reconciler.current_view()` si invité |
+| `submit(intent) -> void` | `host_apply_local(intent)` si hôte, `send_intent(intent)` si invité |
+| `db() -> ContentDB` | Le contenu chargé au boot |
+| `local_id() -> String` | Identité du joueur local (absente de la vue — voir §7) |
+| `leave()` | Détruit session et transport, retour à l'état neutre |
+
+### Signaux
+
+`room_created(code)` · `match_started(role)` · `view_updated(view)` ·
+`events_received(events)` · `session_paused(peer)` · `session_resumed(peer)` ·
+`session_ended(reason)`
+
+Les quatre derniers sont des relais des signaux `NetSession` / `WebSocketTransport`
+déjà livrés — `MatchSession` n'invente aucune sémantique de panne.
+
+### La boucle de frame
+
+```gdscript
+func _process(delta: float) -> void:
+    if _session == null:
+        return
+    _session.poll(delta)              # draine le socket (ou no-op en mémoire)
+    if _is_host:
+        _session.host_tick(delta)     # temps réel : planning 150 s, exécution 330 s, jugement 60 s
+    view_updated.emit(view())
+```
+
+C'est le **seul** endroit du projet qui tient une boucle de frame. `net_smoke.gd`
+accélérait le temps (1 s de jeu par frame) parce qu'il était un harnais ; ici on
+tourne au delta réel, une partie dure ~9 minutes in-game.
+
+### Pourquoi `view_updated` part à chaque frame
+
+`phase_time_left` change en continu : aucun test d'égalité ne peut filtrer les
+émissions. Reconstruire les `ItemList` 60 fois par seconde ferait clignoter
+l'écran et perdrait la sélection en cours. La réponse est un helper **pur** :
+
+```gdscript
+ViewSignature.of(view) -> String   # ignore phase_time_left ; couvre phase,
+                                   # ingrédients, timeline, main, ready, exec_index, result
+```
+
+Chaque écran garde la dernière signature et ne redessine ses listes que si elle a
+changé ; le label de minuteur, lui, se met à jour à chaque frame. La logique est
+pure, donc testée sous GUT.
+
+### Le mode local en détail
+
+`start_local()` monte la **boucle complète hôte + invité en mémoire**, exactement
+le montage de `tests/test_integration_net_match.gd` :
+
+```gdscript
+var p := InMemoryTransport.pair("local", "dummy")
+var state := GameCore.start_match(_db, _db.match_config, seed, ["local", "dummy"])
+_session = NetSession.create_host(_db, state, p[0], "local", ["dummy"])
+_dummy   = NetSession.create_guest(_db, p[1], "dummy", "local")
+_dummy.send_intent({"type": Intents.SET_READY, "ready": true})
+```
+
+L'adversaire factice se déclare prêt et ne fait plus rien : dès que le joueur
+local se déclare prêt à son tour, `maybe_end_planning` bascule en exécution — on
+n'attend pas les 150 s du minuteur de planning. Le chemin de code exercé est
+**celui du vrai réseau** : mêmes `NetSession`, même `Protocol`, même `Reconciler`,
+seul le transport change.
+
+L'exécution dure malgré tout 330 s et le jugement 60 s en temps de jeu. Pour ne
+pas attendre 6,5 minutes à chaque essai d'écran, `start_local(time_scale := 1.0)`
+applique un multiplicateur au delta passé à `host_tick`. Il est **réservé au mode
+local** : `create_room` / `join_room` tournent toujours au delta réel.
+
+---
+
+## 3. Deux ajouts à `net/`, strictement additifs
+
+### 3.1 `NetSession.events_produced` — l'hôte ne voit pas ses propres événements
+
+Aujourd'hui `host_apply_local()` et `host_tick()` font `_broadcast(res.events)`
+puis **jettent** `res.events`. L'hôte ne peut donc rien afficher : ni `judged`,
+ni `match_finished`, ni `card_played`, ni `intent_rejected`. C'est bloquant pour
+l'écran de jugement (`food-wars-023`).
+
+Ajout : `signal events_produced(events: Array)`, émis
+
+- dans `_broadcast(events)` côté hôte (avant l'envoi aux pairs),
+- à la réception d'un message `KIND_EVENTS` côté invité.
+
+Les deux rôles reçoivent donc le même flux, ce qui rend les écrans symétriques.
+`last_events` reste en place : les tests existants ne bougent pas.
+
+### 3.2 Rien d'autre
+
+`core/`, `Protocol`, `Reconciler`, `ITransport`, `WebSocketTransport` et le relais
+sont consommés tels quels.
+
+---
+
+## 4. Chargement du contenu en production
+
+`MatchContent.db()` est une **fixture de test** (`tests/fixtures/match_content.gd`)
+qui construit un `ContentDB` depuis `ValidContent.make()`. Il n'existe aucun
+chemin de chargement du contenu réel ; `scripts/net_smoke.gd` utilise lui aussi la
+fixture.
+
+Ajout : `content/game_content.gd` →
+
+```gdscript
+class_name GameContent
+static func load_db() -> ContentDB   # res://content/compiled/content.json via ContentLoader
+```
+
+Échec bruyant (`push_error` + message explicite) si le fichier manque — c'est le
+signe qu'il faut lancer `python scripts/build_content.py`. `MatchSession` l'appelle
+une fois au boot. Les tests gardent leur fixture ; `net_smoke.gd` reste inchangé
+(hors périmètre).
+
+---
+
+## 5. Arbre de scènes
+
+```
+presentation/
+├─ match_session.gd                 # autoload (Node) — seule boucle de frame du projet
+├─ scenes/
+│  ├─ lobby.tscn  · lobby.gd        # Local · Créer (affiche le code) · Rejoindre <code>
+│  ├─ match.tscn  · match.gd        # coquille : minuteur, bandeau d'état, aiguillage par phase
+│  ├─ planning.tscn  · planning.gd
+│  ├─ execution.tscn · execution.gd
+│  └─ judgment.tscn  · judgment.gd
+└─ view_models/                     # RefCounted purs, aucun Node, testés sous GUT
+   ├─ view_signature.gd
+   ├─ planning_presenter.gd
+   ├─ execution_presenter.gd
+   └─ judgment_presenter.gd
+```
+
+`run/main_scene` = `res://presentation/scenes/lobby.tscn`.
+
+**Un seul `change_scene_to_file` dans tout le jeu** : lobby → match, sur
+`match_started`. Ensuite `match.gd` échange ses sous-écrans selon `view["phase"]`
+— pas de rechargement de scène, minuteur et bandeau restent en place. La
+transition `FINISHED` affiche un retour au lobby (`leave()` puis changement de
+scène).
+
+L'architecture §6 prévoyait aussi `ui/` et `input/`. En grey-box ces deux dossiers
+n'ont rien à contenir : les `Control` natifs *sont* l'UI, et la saisie se limite à
+des signaux `pressed`. On ne les crée pas — YAGNI.
+
+---
+
+## 6. Les presenters portent toute la logique
+
+Fonctions **statiques pures** : `(view, db) → lignes affichables` et
+`(saisie) → dict d'Intention`. Les `.gd` de scène ne contiennent **aucun littéral
+de règle** : ni nom de champ de la vue, ni chaîne de type d'intent.
+
+### `PlanningPresenter`
+
+| Fonction | Sortie |
+|---|---|
+| `ingredient_catalog(db, view)` | `[{id, name, cost, affordable}]` — `affordable` = `cost <= you.budget_left` et `you.ingredients.size() < config.ingredients_max` |
+| `chosen_ingredients(db, view)` | `[{index, id, name, cost}]` |
+| `action_catalog(db, view)` | `[{id, name, addable}]` |
+| `timeline_rows(db, view)` | `[{index, id, name}]` |
+| `hand_rows(db, view, local_id)` | `[{card_id, name, playable, reason}]` — voir §7 |
+| `budget_text(view)` | `"Budget : 4 / 10"` |
+| `dish_rows(view)` | Les stats du plat courant (`you.dish`) |
+| `can_ready(view)` | Contraintes minimales d'un plat soumis |
+| `add_ingredient(id)` … `set_ready(b)` | Constructeurs de dicts d'Intention |
+
+### `ExecutionPresenter`
+
+`timeline_progress(db, view)` → `[{index, name, state}]` avec `state` ∈
+`done` / `current` / `pending`, dérivé de `you.exec_index` et `you.exec_elapsed`.
+`opponent_rows(db, view)` n'expose que ce que `_public_view` autorise : ingrédients,
+timeline, `ready`, `exec_index`, `dish`, `hand_count`, `deck_count` — **jamais** la
+main adverse. L'anti-triche reste porté par `get_view`, la présentation n'a rien à
+filtrer.
+
+### `JudgmentPresenter`
+
+`verdict_lines(view, local_id)` traduit `result = {scores, winner}` en
+« Vous / Adversaire / Égalité ». La vue **ne contient pas** l'identité du joueur
+local (`you` / `opponents` sont relatifs au lecteur), d'où le `local_id()` exposé
+par `MatchSession`.
+
+---
+
+## 7. Le point délicat : la jouabilité d'une carte
+
+Griser une carte injouable demande `CardResolver.is_playable()`, qui exige un
+`GameState` — l'invité n'en a pas.
+
+Mais le prédicat ne dépend que de quatre choses : `state.phase`, `card.type`,
+`card.linked_action`, et le `timeline[exec_index]` **de la cible**. Toutes sont
+présentes dans la vue (`phase`, `you.timeline`, `you.exec_index`,
+`opponents[id].timeline`, `opponents[id].exec_index`). Le presenter peut donc le
+recalculer en une dizaine de lignes.
+
+C'est de la **duplication de règle** dans la présentation, et elle ne doit pas
+dériver en silence. Le plan impose donc un **test d'équivalence** GUT : sur un jeu
+de scénarios (carte globale en planning / en jugement, carte contextuelle avec
+action liée en cours, avec une autre action en cours, hors exécution),
+`PlanningPresenter.card_playable(db, view, local_id, card)` doit rendre le même
+verdict que `CardResolver.is_playable(state, local_id, card)` sur le **même état**.
+Si la règle change dans `core/`, c'est la suite de tests qui le signale.
+
+---
+
+## 8. Limitation connue, assumée
+
+`intent_rejected` est produit par `GameCore.apply_intent` sans identifier son
+auteur, et `_broadcast` l'envoie à **tous** les pairs. Un rejet peut donc afficher
+un bandeau « action refusée » chez l'adversaire. En grey-box 1v1 c'est tolérable ;
+le corriger demanderait d'adresser les événements par destinataire dans
+`Protocol`, ce qui n'est pas justifié maintenant. Documenté ici plutôt que corrigé.
+
+---
+
+## 9. Stratégie de tests
+
+| Cible | Ce qu'on teste | Outil |
+|---|---|---|
+| `view_models/*` | Lignes affichables, constructeurs d'Intentions, activation/grisé, signature de vue | GUT headless |
+| Jouabilité des cartes | Équivalence presenter ↔ `CardResolver.is_playable` | GUT headless |
+| `NetSession.events_produced` | L'hôte et l'invité reçoivent le même flux d'événements | GUT headless |
+| `GameContent.load_db()` | Charge `content/compiled/content.json`, échoue proprement si absent | GUT headless |
+| `MatchSession`, `.tscn` | Aiguillage, changement de scène, bandeaux de panne | manuel (`docs/MANUAL-E2E.md`) |
+
+**Les vues de test sont construites via `GameCore.get_view()` sur un état réel**,
+jamais écrites à la main : un dict inventé validerait une vue imaginaire.
+
+`MatchSession` étant un autoload `Node`, il n'est pas couvert par GUT. C'est
+acceptable **à condition** qu'il ne contienne que de l'aiguillage : toute logique
+qui y apparaîtrait doit descendre dans un presenter.
+
+---
+
+## 10. Découpage sur les tickets existants
+
+| Ticket | Contenu |
+|---|---|
+| **food-wars-021** | `GameContent.load_db()`, `NetSession.events_produced`, `MatchSession` (autoload, mode local + créer/rejoindre), `lobby.tscn` |
+| **food-wars-022** | `match.tscn` (coquille + aiguillage), `planning.tscn`, `PlanningPresenter`, `ViewSignature` |
+| **food-wars-023** | `execution.tscn`, `judgment.tscn`, `ExecutionPresenter`, `JudgmentPresenter`, test d'équivalence de jouabilité |
+| **food-wars-024** | Bandeau pause / reprise / abandon, retour au lobby, passe complète de bout en bout, `docs/MANUAL-E2E.md` mis à jour |
+
+Le socle technique (§2 à §4) atterrit dans **021** : le lobby ne peut pas exister
+sans lui.
+
+---
+
+## 11. Hors périmètre
+
+- Direction artistique, `Theme`, assets, animations, audio.
+- Hotseat deux vues côte à côte dans la même fenêtre.
+- Exports web / Android / iOS et leur ergonomie tactile.
+- Écran d'options, réglage de l'URL du relais autrement qu'une constante
+  (`ws://localhost:8080` par défaut, champ éditable dans le lobby).
+- Mode Exploration.
