@@ -25,6 +25,7 @@
 - Suite complète : `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit` ; un seul fichier : ajouter `-gtest=res://tests/<fichier>.gd`.
 - **Après l'ajout de tout script `class_name`, lancer `godot --headless --import` UNE fois avant GUT**, sinon « Identifier not declared ».
 - GUT émet un bruit non fatal `SCRIPT ERROR ... NavigationServer*Manager` : l'ignorer, juger sur les lignes « Passing Tests » / « All tests passed! ».
+- **GUT 9.5 fait échouer tout test qui déclenche un `push_error` non déclaré** (« Unexpected Errors »). Un test qui exerce volontairement un chemin d'erreur doit l'affirmer avec `assert_push_error("<fragment du message>")`, ce qui marque l'erreur traitée. C'est préférable à la tolérance : l'échec bruyant devient une assertion, et le rendre silencieux casserait le test. (Constaté à l'exécution de T1 ; le plan annonçait à tort que le `push_error` n'échouerait pas.)
 - Indentation **4 espaces**. Versionner les sidecars `.gd.uid` générés à l'import.
 - Messages de commit en français, préfixe conventionnel (`feat(presentation):`, `test(...)`, `docs(...)`).
 
@@ -123,7 +124,7 @@ static func load_db(path: String = CONTENT_PATH) -> ContentDB:
 
 Run : `godot --headless --import` puis
 `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gtest=res://tests/test_game_content.gd -gexit`
-Expected : PASS (2 tests). Le second test affiche une ligne `USER ERROR` : c'est le `push_error` attendu, il ne fait pas échouer GUT.
+Expected : PASS (2 tests). Le second test exerce volontairement le chemin d'erreur : il **doit** contenir `assert_push_error("Contenu injouable")`, sinon GUT 9.5 le fait échouer avec « Unexpected Errors » (voir les contraintes globales).
 
 - [ ] **Step 5: Lancer la suite complète (aucune régression)**
 
@@ -833,6 +834,20 @@ func test_un_changement_chez_l_adversaire_change_la_signature():
     GameCore.apply_intent(_db, state, "p1", {"type": Intents.ADD_ACTION, "action_id": "cuire"})
     assert_ne(ViewSignature.of(GameCore.get_view(_db, state, "p0")), before)
 
+func test_un_plat_qui_change_change_la_signature():
+    # Le piège que ce test garde : une carte jouée ou un event_fired modifie les
+    # stats du plat SANS toucher aux ingrédients ni à la timeline. Si `dish`
+    # n'entrait pas dans la signature, l'écran garderait un plat périmé.
+    # `dish` n'est pas stocké : `Dish.compute` le dérive des ingrédients, des
+    # actions déjà exécutées et de `stat_modifiers`. C'est ce dernier que touchent
+    # les cartes et les événements — on le mute donc directement, comme eux.
+    var state := GameCore.start_match(_db, _db.match_config, 99, ["p0", "p1"])
+    var before := ViewSignature.of(GameCore.get_view(_db, state, "p0"))
+    var you: PlayerState = state.players["p0"]
+    you.stat_modifiers[Stats.KEYS[0]] = int(you.stat_modifiers.get(Stats.KEYS[0], 0)) + 5
+    assert_ne(ViewSignature.of(GameCore.get_view(_db, state, "p0")), before,
+        "le plat fait partie du contenu affichable")
+
 func test_vue_vide_donne_signature_vide():
     assert_eq(ViewSignature.of({}), "")
 ```
@@ -866,6 +881,11 @@ static func of(view: Dictionary) -> String:
         ",".join(PackedStringArray(you.get("hand", []))),
         str(you.get("ready", false)),
         str(you.get("exec_index", 0)),
+        # Le plat DOIT entrer dans la signature : une carte jouée ou un event_fired
+        # modifie les stats sans toucher ni la timeline ni les ingrédients. Sans
+        # cette ligne, la ligne « Plat » reste figée à l'écran alors que le score
+        # bouge — le joueur verrait un plat faux jusqu'au prochain autre changement.
+        JSON.stringify(you.get("dish", {})),
         JSON.stringify(view.get("result", {})),
     ]
     var opponents: Dictionary = view.get("opponents", {})
@@ -873,12 +893,16 @@ static func of(view: Dictionary) -> String:
     ids.sort()
     for id in ids:
         var o: Dictionary = opponents[id]
-        parts.append("%s/%s/%s/%s/%s" % [
+        parts.append("%s/%s/%s/%s/%s/%s/%s" % [
             String(id),
             ",".join(PackedStringArray(o.get("ingredients", []))),
             ",".join(PackedStringArray(o.get("timeline", []))),
             str(o.get("ready", false)),
             str(o.get("exec_index", 0)),
+            # Idem côté adverse : son plat évolue, et hand_count est la seule
+            # information de main que `_public_view` laisse passer.
+            JSON.stringify(o.get("dish", {})),
+            str(o.get("hand_count", 0)),
         ])
     return "|".join(PackedStringArray(parts))
 ```
@@ -1154,7 +1178,7 @@ Expected : PASS (11 tests).
 - [ ] **Step 9: Suite complète**
 
 Run : `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 178 tests.
+Expected : « All tests passed! », 179 tests.
 
 - [ ] **Step 10: Commit**
 
@@ -1194,6 +1218,7 @@ var _timeline: ItemList
 var _hand: ItemList
 var _dish: Label
 var _ready_btn: Button
+var _rejection: Label
 
 var _last_signature: String = ""
 var _view: Dictionary = {}
@@ -1212,6 +1237,27 @@ func _build() -> void:
 
     _budget = Label.new()
     root.add_child(_budget)
+
+    # Critère « Intention refusée par l'hôte = retour visuel » (food-wars-022).
+    # C'est un retour de RÈGLE, pas une panne réseau : il appartient à l'écran où
+    # le geste a été fait, pas au bandeau réseau de la coquille (T9). Un rejet est
+    # un événement ponctuel, absent de la vue — d'où l'écoute de `events_received`
+    # plutôt qu'une lecture dans `refresh`.
+    # Limitation assumée (§8 de la spec) : le cœur ne nomme pas l'auteur du rejet
+    # et `_broadcast` l'envoie aux deux pairs, donc le message peut s'afficher chez
+    # l'adversaire. Le corriger demanderait un adressage par destinataire dans
+    # `Protocol`.
+    _rejection = Label.new()
+    root.add_child(_rejection)
+
+func _ready() -> void:
+    MatchSession.events_received.connect(_on_events_received)
+
+func _on_events_received(events: Array) -> void:
+    for e in events:
+        if String(e.get("type", "")) == "intent_rejected":
+            _rejection.text = "Action refusée : %s" % String(e.get("reason", ""))
+            return
 
     var columns := HBoxContainer.new()
     columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1329,7 +1375,7 @@ func _screen_for(phase: int) -> Control:
 - [ ] **Step 3: Importer et vérifier que la suite reste verte**
 
 Run : `godot --headless --import` puis `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 178 tests (aucun test nouveau — l'écran est du câblage, sa logique est déjà couverte par T5).
+Expected : « All tests passed! », 179 tests (aucun test nouveau — l'écran est du câblage, sa logique est déjà couverte par T5).
 
 - [ ] **Step 4: Vérification manuelle**
 
@@ -1363,8 +1409,11 @@ git commit -m "feat(presentation): écran de planning jouable (ingrédients, tim
 - Produces:
   - `ExecutionPresenter.timeline_progress(db, view) -> Array` de `{index, name, state}` avec `state` ∈ `"done"` / `"current"` / `"pending"`
   - `ExecutionPresenter.opponent_rows(db, view) -> Array` de `{id, timeline_text, dish_text, ready, hand_count}`
+  - `ExecutionPresenter.event_lines(events: Array) -> Array` de `String` — critère « événements aléatoires annoncés à l'écran » de `food-wars-023`
   - `JudgmentPresenter.verdict_lines(view, local_id) -> Array` de `String`
   - `JudgmentPresenter.outcome_text(view, local_id) -> String` (`"VICTOIRE"` / `"DÉFAITE"` / `"ÉGALITÉ"` / `"—"`)
+  - `JudgmentPresenter.dish_comparison(view) -> Array` de `{stat, mine, theirs}` — critère « les deux plats révélés ». Pas de `local_id` : la vue est déjà relative à son lecteur (`you` *est* le joueur local)
+  - `JudgmentPresenter.score_breakdown(db, view) -> Array` de `{criterion, weight, mine, theirs, mine_points, theirs_points}` — critère « détail du score par critère »
 
 - [ ] **Step 1: Écrire le test d'équivalence de jouabilité**
 
@@ -1473,6 +1522,19 @@ func test_opponent_rows_n_expose_jamais_la_main_adverse():
     assert_true(rows[0].has("hand_count"), "seul le nombre de cartes est connu")
     assert_false(rows[0].has("hand"), "la main adverse ne doit jamais remonter")
     assert_string_contains(String(rows[0]["timeline_text"]), "Mixer")
+
+func test_event_lines_annonce_les_evenements_aleatoires():
+    # Forme réelle produite par EventScheduler : {type, event_id, description}.
+    var events := [
+        {"type": "event_fired", "event_id": "ev_panne", "description": "Panne de four"},
+        {"type": "card_played", "card_id": "card_saboter"},
+    ]
+    var lines := ExecutionPresenter.event_lines(events)
+    assert_eq(lines.size(), 1, "seuls les événements du hasard sont annoncés")
+    assert_string_contains(lines[0], "Panne de four")
+
+func test_event_lines_sur_liste_vide():
+    assert_eq(ExecutionPresenter.event_lines([]).size(), 0)
 ```
 
 Créer `tests/test_judgment_presenter.gd` :
@@ -1509,6 +1571,28 @@ func test_lignes_de_verdict_distinguent_vous_et_l_adversaire():
     assert_eq(lines.size(), 2)
     assert_string_contains(lines[0], "Vous")
     assert_string_contains(lines[1], "p1")
+
+func test_dish_comparison_revele_les_deux_plats():
+    var rows := JudgmentPresenter.dish_comparison(_judged("p0"))
+    assert_eq(rows.size(), Stats.KEYS.size(), "une ligne par statistique")
+    assert_eq(String(rows[0]["stat"]), String(Stats.KEYS[0]))
+    for r in rows:
+        assert_true(r.has("mine") and r.has("theirs"),
+            "les deux plats sont révélés, pas seulement le mien")
+
+func test_score_breakdown_redonne_le_score_du_coeur():
+    # Le garde-fou de la duplication : la somme des points par critère doit égaler
+    # ce que JudgmentEngine.score_dish calcule sur le même plat. Si la pondération
+    # change dans le cœur, ce test le voit.
+    var view := _judged("p0")
+    var rows := JudgmentPresenter.score_breakdown(_db, view)
+    assert_gt(rows.size(), 0, "la fixture définit au moins un critère")
+    var total := 0.0
+    for r in rows:
+        total += float(r["mine_points"])
+    var mine: Dictionary = (view["you"] as Dictionary)["dish"]
+    assert_almost_eq(total, JudgmentEngine.score_dish(mine, _db.criteria.values()), 0.001,
+        "le détail par critère doit sommer au score du cœur")
 
 func test_le_joueur_local_est_toujours_en_premiere_ligne():
     # Identifiants réels du jeu : "dummy" < "local" alphabétiquement, donc un simple
@@ -1584,6 +1668,18 @@ static func _dish_text(dish: Dictionary) -> String:
     for k in Stats.KEYS:
         parts.append("%s %d" % [k, int(dish.get(k, 0))])
     return "  ".join(PackedStringArray(parts))
+
+# Critère « événements aléatoires annoncés à l'écran » (food-wars-023).
+# EventScheduler produit {"type": "event_fired", "event_id", "description"} ;
+# `description` porte déjà le display_name lisible, aucune traduction à faire.
+# Les autres types d'événements sont ignorés : l'écran d'exécution n'annonce que
+# ce qui tombe du hasard, pas les coups joués.
+static func event_lines(events: Array) -> Array:
+    var lines: Array = []
+    for e in events:
+        if String(e.get("type", "")) == "event_fired":
+            lines.append("⚡ %s" % String(e.get("description", e.get("event_id", ""))))
+    return lines
 ```
 
 - [ ] **Step 6: Implémenter `JudgmentPresenter`**
@@ -1622,13 +1718,62 @@ static func verdict_lines(view: Dictionary, local_id: String) -> Array:
         var who := "Vous" if String(id) == local_id else String(id)
         lines.append("%s : %.1f" % [who, float(scores[id])])
     return lines
+
+# Critère « les deux plats révélés en phase de jugement » (food-wars-023).
+# En JUDGMENT la vue porte you.dish ET opponents[].dish : la révélation ne demande
+# aucune levée de filtre, `_public_view` laissait déjà passer le plat.
+static func dish_comparison(view: Dictionary) -> Array:
+    var mine: Dictionary = (view.get("you", {}) as Dictionary).get("dish", {})
+    var theirs: Dictionary = _opponent_dish(view)
+    var rows: Array = []
+    for k in Stats.KEYS:
+        rows.append({
+            "stat": String(k),
+            "mine": int(mine.get(k, 0)),
+            "theirs": int(theirs.get(k, 0)),
+        })
+    return rows
+
+# Critère « détail du score par critère » (food-wars-023).
+# JudgmentEngine.score_dish somme dish[c.id] * c.weight sur db.criteria ; on refait
+# la même somme terme à terme. Aucune modification de core/ : la vue porte les deux
+# plats, et les pondérations vivent dans le contenu que le client a déjà chargé.
+static func score_breakdown(db: ContentDB, view: Dictionary) -> Array:
+    var mine: Dictionary = (view.get("you", {}) as Dictionary).get("dish", {})
+    var theirs: Dictionary = _opponent_dish(view)
+    var ids: Array = db.criteria.keys()
+    ids.sort()
+    var rows: Array = []
+    for cid in ids:
+        var c: CriterionRes = db.criteria[cid]
+        var m: int = int(mine.get(c.id, 0))
+        var t: int = int(theirs.get(c.id, 0))
+        rows.append({
+            "criterion": c.id,
+            "weight": c.weight,
+            "mine": m,
+            "theirs": t,
+            "mine_points": float(m) * c.weight,
+            "theirs_points": float(t) * c.weight,
+        })
+    return rows
+
+# 1v1 : `opponents` n'a qu'une entrée. On trie pour rester déterministe si un jour
+# il y en a plusieurs, plutôt que de dépendre de l'ordre des clés.
+static func _opponent_dish(view: Dictionary) -> Dictionary:
+    var opponents: Dictionary = view.get("opponents", {})
+    var ids: Array = opponents.keys()
+    if ids.is_empty():
+        return {}
+    ids.sort()
+    return (opponents[ids[0]] as Dictionary).get("dish", {})
 ```
 
 - [ ] **Step 7: Vérifier que tout passe**
 
 Run : `godot --headless --import` puis
 `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 193 tests.
+Expected : « All tests passed! », 198 tests.
 
 - [ ] **Step 8: Commit**
 
@@ -1662,6 +1807,7 @@ extends Control
 var _progress: ItemList
 var _hand: ItemList
 var _opponent: Label
+var _events: ItemList
 var _last_signature: String = ""
 var _hand_ids: Array = []
 
@@ -1701,6 +1847,25 @@ func _build() -> void:
 
     _opponent = Label.new()
     root.add_child(_opponent)
+
+    # Critère « événements aléatoires annoncés à l'écran » (food-wars-023).
+    # Journal alimenté par le signal `events_received`, PAS par `refresh` : un
+    # événement est un fait ponctuel, il n'apparaît pas dans la vue. Si on ne
+    # l'attrapait pas au passage, il serait perdu.
+    var l3 := Label.new()
+    l3.text = "Événements"
+    root.add_child(l3)
+    _events = ItemList.new()
+    _events.custom_minimum_size = Vector2(0, 90)
+    root.add_child(_events)
+
+func _ready() -> void:
+    MatchSession.events_received.connect(_on_events_received)
+
+func _on_events_received(events: Array) -> void:
+    for line in ExecutionPresenter.event_lines(events):
+        _events.add_item(line)
+        _events.ensure_current_is_visible()
 
 func refresh(view: Dictionary) -> void:
     var sig := ViewSignature.of(view)
@@ -1746,8 +1911,12 @@ Créer `presentation/scenes/judgment_screen.gd` :
 class_name JudgmentScreen
 extends Control
 
+const LOBBY_SCENE := "res://presentation/scenes/lobby.tscn"
+
 var _outcome: Label
 var _lines: Label
+var _dishes: ItemList
+var _breakdown: ItemList
 var _last_signature: String = ""
 
 func _init() -> void:
@@ -1764,14 +1933,56 @@ func _build() -> void:
     _lines = Label.new()
     root.add_child(_lines)
 
+    # Critère « les deux plats révélés en phase de jugement » (food-wars-023).
+    var l1 := Label.new()
+    l1.text = "Les deux plats"
+    root.add_child(l1)
+    _dishes = ItemList.new()
+    _dishes.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    root.add_child(_dishes)
+
+    # Critère « détail du score par critère » (food-wars-023).
+    var l2 := Label.new()
+    l2.text = "Détail du score"
+    root.add_child(l2)
+    _breakdown = ItemList.new()
+    _breakdown.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    root.add_child(_breakdown)
+
+    # Critère « retour au menu / rejouer depuis l'écran de fin » (food-wars-023).
+    # Il vit ici, sur l'écran de fin, et non sur le bouton générique « Quitter »
+    # de la coquille ajouté en T9 : celui-là sert à abandonner en cours de partie.
+    var back := Button.new()
+    back.text = "Retour au menu"
+    back.pressed.connect(_on_back_pressed)
+    root.add_child(back)
+
 func refresh(view: Dictionary) -> void:
     var sig := ViewSignature.of(view)
     if sig == _last_signature:
         return
     _last_signature = sig
     var me := MatchSession.local_id()
+    var db := MatchSession.db()
     _outcome.text = JudgmentPresenter.outcome_text(view, me)
     _lines.text = "\n".join(PackedStringArray(JudgmentPresenter.verdict_lines(view, me)))
+
+    _dishes.clear()
+    for row in JudgmentPresenter.dish_comparison(view):
+        _dishes.add_item("%s — moi %d / adversaire %d" % [
+            row["stat"], int(row["mine"]), int(row["theirs"]),
+        ])
+
+    _breakdown.clear()
+    for row in JudgmentPresenter.score_breakdown(db, view):
+        _breakdown.add_item("%s (×%.1f) — moi %.1f / adversaire %.1f" % [
+            row["criterion"], float(row["weight"]),
+            float(row["mine_points"]), float(row["theirs_points"]),
+        ])
+
+func _on_back_pressed() -> void:
+    MatchSession.leave()
+    get_tree().change_scene_to_file(LOBBY_SCENE)
 ```
 
 - [ ] **Step 3: Aiguiller les trois phases dans la coquille**
@@ -1794,7 +2005,7 @@ func _screen_for(phase: int) -> Control:
 - [ ] **Step 4: Importer et vérifier que la suite reste verte**
 
 Run : `godot --headless --import` puis `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 193 tests.
+Expected : « All tests passed! », 198 tests.
 
 - [ ] **Step 5: Vérification manuelle**
 
@@ -1824,7 +2035,7 @@ Ticket `food-wars-024` : la partie est jouable de bout en bout, y compris quand 
 - Modify: `docs/MANUAL-E2E.md`
 
 **Interfaces:**
-- Consumes: signaux `session_paused` / `session_resumed` / `session_ended` / `events_received` de `MatchSession` (T3).
+- Consumes: signaux `session_paused` / `session_resumed` / `session_ended` de `MatchSession` (T3). **Pas** `events_received` : il est consommé par les écrans de planning (T6) et d'exécution (T8).
 - Produces: rien de consommé par une tâche ultérieure.
 
 - [ ] **Step 1: Bandeau d'état et retour au lobby dans la coquille**
@@ -1838,8 +2049,13 @@ func _ready() -> void:
     MatchSession.session_paused.connect(_on_session_paused)
     MatchSession.session_resumed.connect(_on_session_resumed)
     MatchSession.session_ended.connect(_on_session_ended)
-    MatchSession.events_received.connect(_on_events_received)
 ```
+
+La coquille n'écoute **pas** `events_received` : les rejets d'Intention sont
+affichés par l'écran de planning (T6) et les événements aléatoires par l'écran
+d'exécution (T7/T8). Le bandeau de la coquille ne porte que l'état du **lien
+réseau** — pause, reprise, fin de session. Mélanger les deux ferait clignoter une
+règle de jeu dans un bandeau de panne.
 
 Dans `_build`, après l'ajout de `_slot`, ajouter le bouton de sortie :
 
@@ -1862,15 +2078,6 @@ func _on_session_resumed(peer_id: String) -> void:
 func _on_session_ended(reason: String) -> void:
     _banner.text = "Partie interrompue : %s" % reason
 
-func _on_events_received(events: Array) -> void:
-    # Le cœur ne nomme pas l'auteur d'un rejet et _broadcast l'envoie aux deux
-    # pairs : le bandeau peut donc s'allumer chez l'adversaire. Limitation connue,
-    # documentée en §8 de la spec.
-    for e in events:
-        if String(e.get("type", "")) == "intent_rejected":
-            _banner.text = "Action refusée : %s" % String(e.get("reason", ""))
-            return
-
 func _on_quit_pressed() -> void:
     MatchSession.leave()
     get_tree().change_scene_to_file(LOBBY_SCENE)
@@ -1879,7 +2086,7 @@ func _on_quit_pressed() -> void:
 - [ ] **Step 2: Vérifier que la suite reste verte**
 
 Run : `godot --headless --import` puis `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 193 tests.
+Expected : « All tests passed! », 198 tests.
 
 - [ ] **Step 3: Étendre la checklist manuelle**
 
@@ -1953,13 +2160,17 @@ git commit -m "feat(presentation): bandeaux de panne, retour au lobby, checklist
 | `tests/test_game_content.gd` | 2 | Chargement du contenu de production, échec propre |
 | `tests/test_net_session.gd` (étendu) | +3 | `events_produced` hôte / invité / liste vide |
 | `tests/test_match_session.gd` | 7 | Mode local complet, `submit`, signaux, `leave` |
-| `tests/test_view_signature.gd` | 5 | Stabilité au minuteur, sensibilité au contenu |
+| `tests/test_view_signature.gd` | 6 | Stabilité au minuteur, sensibilité au contenu (y compris au plat) |
 | `tests/test_planning_presenter.gd` | 11 | Catalogues, bornes, main, plat, Intentions |
 | `tests/test_card_playability_equivalence.gd` | 7 | Presenter ≡ `CardResolver.is_playable` |
-| `tests/test_execution_presenter.gd` | 2 | Progression, non-divulgation de la main adverse |
-| `tests/test_judgment_presenter.gd` | 5 | Verdict et scores |
+| `tests/test_execution_presenter.gd` | 4 | Progression, non-divulgation de la main adverse, annonce des événements |
+| `tests/test_judgment_presenter.gd` | 8 | Verdict, scores, révélation des deux plats, détail par critère |
 
-**Total attendu en fin de plan : 193 tests Godot** (150 au départ + 43), plus les 9 tests Node du relais, inchangés.
+Soit **48 tests neufs**, répartis par tâche : T1 +2 · T2 +3 · T3 +7 · T4 +0 · T5 +17 ·
+T6 +0 · T7 +19 · T8 +0 · T9 +0. Cumuls attendus à la fin de chaque tâche :
+**152 · 155 · 162 · 162 · 179 · 179 · 198 · 198 · 198**.
+
+**Total attendu en fin de plan : 198 tests Godot** (150 au départ + 48), plus les 9 tests Node du relais, inchangés.
 
 Le point de départ est 150 et non 129 : la vérification IVVQ de `food-wars-020` a ajouté
 `tests/test_presentation_plan4_contract.gd` (21 tests) qui fige les hypothèses de ce plan

@@ -358,12 +358,35 @@ s'appelle `MatchSession`, le script est référencé par chemin dans les tests.
 | Ticket | Contenu |
 |---|---|
 | **food-wars-021** | `GameContent.load_db()`, `NetSession.events_produced`, `MatchSession` (autoload, mode local + créer/rejoindre), `lobby.tscn`, `match.tscn` (coquille : phase, minuteur, emplacement d'écran) |
-| **food-wars-022** | `ViewSignature`, `PlanningPresenter`, `planning.tscn` branché dans la coquille |
-| **food-wars-023** | `execution.tscn`, `judgment.tscn`, `ExecutionPresenter`, `JudgmentPresenter`, test d'équivalence de jouabilité |
-| **food-wars-024** | Bandeau pause / reprise / abandon, retour au lobby, passe complète de bout en bout, `docs/MANUAL-E2E.md` mis à jour |
+| **food-wars-022** | `ViewSignature`, `PlanningPresenter`, `planning_screen.gd` branché dans la coquille, **bandeau de refus d'Intention** (rollback du `Reconciler` rendu visible) |
+| **food-wars-023** | `ExecutionPresenter`, `JudgmentPresenter`, test d'équivalence de jouabilité, `execution_screen.gd` et `judgment_screen.gd` — dont **l'annonce des événements aléatoires**, la **révélation des deux plats**, le **détail du score par critère** et le **retour au menu depuis l'écran de fin** |
+| **food-wars-024** | Bandeau pause / reprise / abandon réseau, passe complète de bout en bout, `docs/MANUAL-E2E.md` mis à jour |
+
+**Aucun `.tscn` au-delà des deux de 021.** Les trois écrans de phase sont des
+`Control` construits en GDScript (§5) : il n'existe ni `planning.tscn`, ni
+`execution.tscn`, ni `judgment.tscn`. Un écran instancié en code se teste headless
+et ne peut pas dériver silencieusement de son script.
 
 Le socle technique (§2 à §4) atterrit dans **021** : le lobby ne peut pas exister
 sans lui.
+
+### Ce que chaque critère d'acceptation exige, et où il est servi
+
+Les critères de 022 et 023 nomment quatre choses que le découpage naïf
+« presenters puis écran » ne couvrait pas. Elles sont rattachées explicitement :
+
+| Critère | Tâche |
+|---|---|
+| 022 — « Intention refusée par l'hôte = retour visuel » | T6, écran de planning (pas T9 : c'est un retour de *règle*, pas une panne réseau) |
+| 023 — « Événements aléatoires annoncés à l'écran » | T7 `ExecutionPresenter.event_lines` + T8 écran d'exécution |
+| 023 — « Les deux plats révélés en phase de jugement » | T7 `JudgmentPresenter.dish_comparison` + T8 |
+| 023 — « Détail du score par critère » | T7 `JudgmentPresenter.score_breakdown` + T8 |
+| 023 — « Retour au menu / rejouer depuis l'écran de fin » | T8, bouton sur l'écran de jugement |
+
+Le détail par critère ne demande **aucune** modification de `core/` :
+`JudgmentEngine.score_dish` somme `dish[c.id] × c.weight`, et la vue porte déjà
+`you.dish` comme `opponents[].dish`. Le presenter refait la même somme, terme à
+terme, en lisant `db.criteria`.
 
 ---
 
