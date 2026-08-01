@@ -82,7 +82,7 @@ Enregistré comme autoload dans `project.godot`. Fichier :
 |---|---|
 | `start_local()` | Session hôte sur `InMemoryTransport` + adversaire factice |
 | `create_room(url)` | `WebSocketTransport.connect_create(url)` ; le code arrive par `room_created` |
-| `join_room(url, code)` | `WebSocketTransport.connect_join(url, code)` |
+| `join_room(code, url := DEFAULT_RELAY_URL)` | `WebSocketTransport.connect_join(url, code)` — le code est saisi à chaque partie, l'URL a un défaut |
 | `view() -> Dictionary` | `host_view()` si hôte, `reconciler.current_view()` si invité |
 | `submit(intent) -> void` | `host_apply_local(intent)` si hôte, `send_intent(intent)` si invité |
 | `db() -> ContentDB` | Le contenu chargé au boot |
@@ -102,11 +102,17 @@ déjà livrés — `MatchSession` n'invente aucune sémantique de panne.
 
 ```gdscript
 func _process(delta: float) -> void:
+    if _transport == null:
+        return
+    var d: float = delta * _time_scale
+    # Le transport est sondé AVANT toute session, et non à travers elle : en mode
+    # relais c'est lui qui livre `room_ready`, et tant qu'il n'a pas été sondé
+    # `_session` reste nul. Poller via la session ne démarrerait jamais la partie.
+    _transport.poll(d)
     if _session == null:
         return
-    _session.poll(delta)              # draine le socket (ou no-op en mémoire)
-    if _is_host:
-        _session.host_tick(delta)     # temps réel : planning 150 s, exécution 330 s, jugement 60 s
+    if _is_host and _session.host_state().phase != GameState.Phase.FINISHED:
+        _session.host_tick(d)         # planning 150 s, exécution 330 s, jugement 60 s
     view_updated.emit(view())
 ```
 
@@ -255,7 +261,7 @@ de règle** : ni nom de champ de la vue, ni chaîne de type d'intent.
 | `action_catalog(db, view)` | `[{id, name, addable}]` |
 | `timeline_rows(db, view)` | `[{index, id, name}]` |
 | `hand_rows(db, view)` | `[{card_id, name, playable, reason}]` — voir §7 |
-| `budget_text(view)` | `"Budget : 4 / 10"` |
+| `budget_text(view)` | `"Budget restant : 4"` — la vue porte `you.budget_left`, pas le budget initial |
 | `dish_rows(view)` | Les stats du plat courant (`you.dish`) |
 | `ready_button_text(view)` | `"Je suis prêt"` / `"Annuler prêt"` selon `you.ready` |
 | `add_ingredient(id)` … `toggle_ready(view)` | Constructeurs de dicts d'Intention |

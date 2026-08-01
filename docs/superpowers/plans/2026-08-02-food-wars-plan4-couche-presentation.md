@@ -15,7 +15,7 @@
 - **`core/` n'est pas modifié.** Aucun `Node`, aucun `get_tree()`, aucun `.tscn` n'y apparaît. Vérification : `grep -rn "extends Node\|get_tree\|\.tscn" core/` doit rester muet.
 - **`presentation/match_session.gd` est le seul fichier de `presentation/` autorisé à toucher le *moteur* et le *transport*** : `GameCore`, une instance de `GameState`, `NetSession`, `Protocol`, `Reconciler`, `InMemoryTransport`, `WebSocketTransport`. Vérification : `grep -rln "GameCore\|NetSession\|Protocol\.\|Reconciler\|Transport" presentation/` ne doit remonter que `presentation/match_session.gd`.
 - En revanche, le **vocabulaire pur** de `core/` et `content/` est librement utilisable partout dans `presentation/` : `Intents.*`, `Stats.KEYS`, l'énumération `GameState.Phase`, `ContentDB`, `IngredientRes`, `ActionRes`, `CardRes`. Ce sont des constantes et des types de données sans comportement — le contrat que la vue transporte déjà (`view["phase"]` est un `int` de `GameState.Phase`). Interdire cette vocabulaire obligerait à le recopier, donc à le laisser dériver.
-- Les changements de `net/` sont **strictement additifs** : les 129 tests Godot existants restent verts, aucun n'est réécrit.
+- Les changements de `net/` sont **strictement additifs** : les 150 tests Godot existants restent verts, aucun n'est réécrit.
 - **Grey-box** : uniquement des `Control` natifs (`Button`, `Label`, `LineEdit`, `ItemList`, `VBoxContainer`, `HBoxContainer`, `PanelContainer`). Zéro asset, zéro `Theme`, zéro animation.
 - Le script d'autoload **ne porte pas** de `class_name MatchSession` : Godot 4 refuse qu'une classe globale porte le nom d'un autoload. Les tests le chargent par chemin (`preload("res://presentation/match_session.gd")`).
 - Les vues de test sont **toujours** construites via `GameCore.get_view()` sur un état réel, jamais écrites à la main.
@@ -128,7 +128,7 @@ Expected : PASS (2 tests). Le second test affiche une ligne `USER ERROR` : c'est
 - [ ] **Step 5: Lancer la suite complète (aucune régression)**
 
 Run : `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 131 tests (129 + 2).
+Expected : « All tests passed! », 152 tests (150 + 2).
 
 - [ ] **Step 6: Commit**
 
@@ -227,15 +227,35 @@ Et côté invité, dans `_on_guest_message` :
 Run : `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gtest=res://tests/test_net_session.gd -gexit`
 Expected : PASS, tous les cas du fichier (anciens inclus).
 
-- [ ] **Step 5: Lancer la suite complète (le changement est additif)**
+- [ ] **Step 5: Mettre à jour le test de contrat, que cette tâche rend caduc**
+
+`tests/test_presentation_plan4_contract.gd` contient
+`test_events_produced_serait_bien_un_ajout_strictement_nouveau`, écrit lors de la
+vérification IVVQ du ticket 020 : il affirme que le nom `events_produced` est **libre**.
+Cette tâche vient précisément de l'occuper, donc le test bascule au rouge — c'est son
+travail. Il ne faut pas le supprimer mais l'inverser : ce qu'on veut désormais figer,
+c'est que le signal existe et que rien d'existant n'a été écrasé. Remplacer les deux
+lignes de l'assertion `assert_false` par :
+
+```gdscript
+    assert_true(taken.has("events_produced"),
+        "T2 du plan 4 ajoute events_produced à NetSession")
+```
+
+et renommer la fonction en `test_events_produced_existe_et_reste_un_ajout_additif()`.
+Le reste du test (les signaux `session_paused` / `session_resumed` / `session_aborted`
+et la propriété `last_events` toujours présents) est ce qui vérifie l'additivité :
+ne rien y toucher.
+
+- [ ] **Step 6: Lancer la suite complète (le changement est additif)**
 
 Run : `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 134 tests.
+Expected : « All tests passed! », 155 tests.
 
-- [ ] **Step 6: Commit**
+- [ ] **Step 7: Commit**
 
 ```bash
-git add net/net_session.gd tests/test_net_session.gd
+git add net/net_session.gd tests/test_net_session.gd tests/test_presentation_plan4_contract.gd
 git commit -m "feat(net): signal events_produced — l'hôte et l'invité reçoivent le même flux d'événements"
 ```
 
@@ -488,7 +508,7 @@ Expected : PASS (7 tests).
 - [ ] **Step 5: Lancer la suite complète**
 
 Run : `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 141 tests.
+Expected : « All tests passed! », 162 tests.
 
 - [ ] **Step 6: Commit**
 
@@ -733,7 +753,7 @@ script = ExtResource("1_match")
 L'autoload est désormais instancié dans **tous** les runs, y compris GUT : il charge le contenu compilé au démarrage.
 
 Run : `godot --headless --import` puis `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 141 tests. Si `content/compiled/content.json` manque, un `USER ERROR` du `push_error` de `GameContent` apparaît sans faire échouer la suite — lancer alors `python scripts/build_content.py`.
+Expected : « All tests passed! », 162 tests. Si `content/compiled/content.json` manque, un `USER ERROR` du `push_error` de `GameContent` apparaît sans faire échouer la suite — lancer alors `python scripts/build_content.py`.
 
 - [ ] **Step 6: Vérification manuelle**
 
@@ -1134,7 +1154,7 @@ Expected : PASS (11 tests).
 - [ ] **Step 9: Suite complète**
 
 Run : `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 157 tests.
+Expected : « All tests passed! », 178 tests.
 
 - [ ] **Step 10: Commit**
 
@@ -1309,7 +1329,7 @@ func _screen_for(phase: int) -> Control:
 - [ ] **Step 3: Importer et vérifier que la suite reste verte**
 
 Run : `godot --headless --import` puis `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 157 tests (aucun test nouveau — l'écran est du câblage, sa logique est déjà couverte par T5).
+Expected : « All tests passed! », 178 tests (aucun test nouveau — l'écran est du câblage, sa logique est déjà couverte par T5).
 
 - [ ] **Step 4: Vérification manuelle**
 
@@ -1489,6 +1509,16 @@ func test_lignes_de_verdict_distinguent_vous_et_l_adversaire():
     assert_eq(lines.size(), 2)
     assert_string_contains(lines[0], "Vous")
     assert_string_contains(lines[1], "p1")
+
+func test_le_joueur_local_est_toujours_en_premiere_ligne():
+    # Identifiants réels du jeu : "dummy" < "local" alphabétiquement, donc un simple
+    # tri placerait le joueur local en second. `verdict_lines` ne lit que
+    # `result.scores` : la vue peut être construite à la main, sans GameState.
+    var view := {"result": {"scores": {"dummy": 3.0, "local": 5.0}, "winner": "local"}}
+    var lines := JudgmentPresenter.verdict_lines(view, "local")
+    assert_eq(lines.size(), 2)
+    assert_string_contains(lines[0], "Vous")
+    assert_string_contains(lines[1], "dummy")
 ```
 
 - [ ] **Step 4: Lancer pour vérifier l'échec**
@@ -1581,6 +1611,12 @@ static func verdict_lines(view: Dictionary, local_id: String) -> Array:
     var scores: Dictionary = result.get("scores", {})
     var ids: Array = scores.keys()
     ids.sort()
+    # Le tri alphabétique seul ne suffit pas : avec les identifiants réels du jeu
+    # ("dummy" < "local" en mode local, "guest" < "host" en relais côté hôte), le
+    # joueur local se retrouverait en seconde ligne. On le remonte explicitement.
+    if ids.has(local_id):
+        ids.erase(local_id)
+        ids.push_front(local_id)
     var lines: Array = []
     for id in ids:
         var who := "Vous" if String(id) == local_id else String(id)
@@ -1588,13 +1624,11 @@ static func verdict_lines(view: Dictionary, local_id: String) -> Array:
     return lines
 ```
 
-Note : `verdict_lines` trie par identifiant, et `local_id` vaut `"local"`/`"host"`/`"guest"` ; le test ci-dessus utilise `"p0"`/`"p1"`, dont l'ordre place bien le joueur local en premier.
-
 - [ ] **Step 7: Vérifier que tout passe**
 
 Run : `godot --headless --import` puis
 `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 171 tests.
+Expected : « All tests passed! », 193 tests.
 
 - [ ] **Step 8: Commit**
 
@@ -1760,7 +1794,7 @@ func _screen_for(phase: int) -> Control:
 - [ ] **Step 4: Importer et vérifier que la suite reste verte**
 
 Run : `godot --headless --import` puis `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 171 tests.
+Expected : « All tests passed! », 193 tests.
 
 - [ ] **Step 5: Vérification manuelle**
 
@@ -1845,7 +1879,7 @@ func _on_quit_pressed() -> void:
 - [ ] **Step 2: Vérifier que la suite reste verte**
 
 Run : `godot --headless --import` puis `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 171 tests.
+Expected : « All tests passed! », 193 tests.
 
 - [ ] **Step 3: Étendre la checklist manuelle**
 
@@ -1925,4 +1959,10 @@ git commit -m "feat(presentation): bandeaux de panne, retour au lobby, checklist
 | `tests/test_execution_presenter.gd` | 2 | Progression, non-divulgation de la main adverse |
 | `tests/test_judgment_presenter.gd` | 5 | Verdict et scores |
 
-**Total attendu en fin de plan : 171 tests Godot** (129 au départ + 42), plus les 9 tests Node du relais, inchangés.
+**Total attendu en fin de plan : 193 tests Godot** (150 au départ + 43), plus les 9 tests Node du relais, inchangés.
+
+Le point de départ est 150 et non 129 : la vérification IVVQ de `food-wars-020` a ajouté
+`tests/test_presentation_plan4_contract.gd` (21 tests) qui fige les hypothèses de ce plan
+sur `core/` et `net/`. Ces tests doivent rester verts pendant toute l'exécution du plan —
+sauf ceux qui décrivent l'absence de `events_produced`, que la tâche T2 rend caducs et
+doit mettre à jour en même temps qu'elle ajoute le signal.
