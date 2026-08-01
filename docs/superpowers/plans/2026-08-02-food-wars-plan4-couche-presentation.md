@@ -1,0 +1,1928 @@
+# Plan 4 — Couche de présentation Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Rendre Food Wars **jouable à la main** de bout en bout — lobby (local / créer / rejoindre par code), écran de planning, écran d'exécution, révélation du jugement — sans que `core/` apprenne quoi que ce soit du rendu.
+
+**Architecture:** Un autoload `MatchSession` (`Node`) détient `ContentDB`, le transport et la `NetSession`, et porte la seule boucle de frame du projet ; il absorbe l'asymétrie hôte/invité derrière `view()` / `submit(intent)`. Toute la logique d'affichage vit dans des presenters `RefCounted` **purs** couverts par GUT headless ; les scènes ne font que du câblage. Deux `.tscn` seulement (`lobby`, `match`) — les trois écrans de phase sont des `Control` construits en GDScript et instanciés par la coquille `match`.
+
+**Tech Stack:** Godot 4.5.1 / GDScript, GUT (headless). Aucune nouvelle dépendance.
+
+**Spec de référence :** `docs/superpowers/specs/2026-08-02-food-wars-presentation-design.md`
+
+## Global Constraints
+
+- **`core/` n'est pas modifié.** Aucun `Node`, aucun `get_tree()`, aucun `.tscn` n'y apparaît. Vérification : `grep -rn "extends Node\|get_tree\|\.tscn" core/` doit rester muet.
+- **`presentation/match_session.gd` est le seul fichier de `presentation/` autorisé à toucher le *moteur* et le *transport*** : `GameCore`, une instance de `GameState`, `NetSession`, `Protocol`, `Reconciler`, `InMemoryTransport`, `WebSocketTransport`. Vérification : `grep -rln "GameCore\|NetSession\|Protocol\.\|Reconciler\|Transport" presentation/` ne doit remonter que `presentation/match_session.gd`.
+- En revanche, le **vocabulaire pur** de `core/` et `content/` est librement utilisable partout dans `presentation/` : `Intents.*`, `Stats.KEYS`, l'énumération `GameState.Phase`, `ContentDB`, `IngredientRes`, `ActionRes`, `CardRes`. Ce sont des constantes et des types de données sans comportement — le contrat que la vue transporte déjà (`view["phase"]` est un `int` de `GameState.Phase`). Interdire cette vocabulaire obligerait à le recopier, donc à le laisser dériver.
+- Les changements de `net/` sont **strictement additifs** : les 129 tests Godot existants restent verts, aucun n'est réécrit.
+- **Grey-box** : uniquement des `Control` natifs (`Button`, `Label`, `LineEdit`, `ItemList`, `VBoxContainer`, `HBoxContainer`, `PanelContainer`). Zéro asset, zéro `Theme`, zéro animation.
+- Le script d'autoload **ne porte pas** de `class_name MatchSession` : Godot 4 refuse qu'une classe globale porte le nom d'un autoload. Les tests le chargent par chemin (`preload("res://presentation/match_session.gd")`).
+- Les vues de test sont **toujours** construites via `GameCore.get_view()` sur un état réel, jamais écrites à la main.
+- Les bornes de partie (`ingredients_max`, `timeline_max`, budget) ne sont pas dans la vue : les presenters les lisent dans `db.match_config` (`MatchConfigRes.ingredients_per_player_max`, `.timeline_actions_max`).
+- Noms d'affichage : les Resources exposent **`display_name`**, pas `name`.
+- Binaire Godot : `C:\Users\Kamil\bin\godot` (Git Bash : `/c/Users/Kamil/bin/godot`), version 4.5.1.
+- Suite complète : `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit` ; un seul fichier : ajouter `-gtest=res://tests/<fichier>.gd`.
+- **Après l'ajout de tout script `class_name`, lancer `godot --headless --import` UNE fois avant GUT**, sinon « Identifier not declared ».
+- GUT émet un bruit non fatal `SCRIPT ERROR ... NavigationServer*Manager` : l'ignorer, juger sur les lignes « Passing Tests » / « All tests passed! ».
+- Indentation **4 espaces**. Versionner les sidecars `.gd.uid` générés à l'import.
+- Messages de commit en français, préfixe conventionnel (`feat(presentation):`, `test(...)`, `docs(...)`).
+
+---
+
+## File Structure
+
+**À créer :**
+- `content/game_content.gd` — `GameContent.load_db()`, chemin de chargement du contenu réel (production).
+- `presentation/match_session.gd` — autoload : `ContentDB` + transport + `NetSession`, boucle de frame, façade `view()` / `submit()`.
+- `presentation/view_models/view_signature.gd` — empreinte du contenu affichable d'une vue (hors minuteur).
+- `presentation/view_models/planning_presenter.gd` — catalogue, sélection, main, plat, jouabilité des cartes, constructeurs d'Intentions.
+- `presentation/view_models/execution_presenter.gd` — progression de la timeline, état de l'adversaire.
+- `presentation/view_models/judgment_presenter.gd` — verdict lisible.
+- `presentation/scenes/lobby.tscn` + `lobby.gd` — trois entrées : Local / Créer / Rejoindre.
+- `presentation/scenes/match.tscn` + `match.gd` — coquille : phase, minuteur, bandeau, emplacement d'écran.
+- `presentation/scenes/planning_screen.gd` — `Control` construit en code.
+- `presentation/scenes/execution_screen.gd` — idem.
+- `presentation/scenes/judgment_screen.gd` — idem.
+- `tests/test_game_content.gd`, `tests/test_match_session.gd`, `tests/test_view_signature.gd`, `tests/test_planning_presenter.gd`, `tests/test_card_playability_equivalence.gd`, `tests/test_execution_presenter.gd`, `tests/test_judgment_presenter.gd`.
+
+**À modifier :**
+- `net/net_session.gd` — ajout du signal `events_produced` (additif).
+- `tests/test_net_session.gd` — nouveaux cas (additifs).
+- `project.godot` — autoload `MatchSession`, `run/main_scene`.
+- `docs/MANUAL-E2E.md` — checklist étendue à la couche de présentation.
+
+**Ordre & dépendances :** T1 (contenu) et T2 (signal net) sont indépendants → T3 (`MatchSession`) dépend des deux → T4 (lobby + coquille) dépend de T3. T5 (presenters planning) dépend de rien d'autre que le cœur ; T6 (écran planning) dépend de T4 + T5. T7 (presenters exécution/jugement) dépend de T5 pour `card_playable`. T8 dépend de T6 + T7. T9 dépend de tout.
+
+**Correspondance tickets :** T1–T4 → `food-wars-021` · T5–T6 → `food-wars-022` · T7–T8 → `food-wars-023` · T9 → `food-wars-024`.
+
+---
+
+## Task 1 : `GameContent` — chargement du contenu de production
+
+`MatchContent.db()` est une **fixture de test** (`tests/fixtures/match_content.gd`) construite depuis `ValidContent.make()`. Il n'existe aucun chemin de chargement du contenu réel compilé. C'est ce qui manque au jeu pour démarrer.
+
+**Files:**
+- Create: `content/game_content.gd`
+- Test: `tests/test_game_content.gd`
+
+**Interfaces:**
+- Consumes: `ContentLoader.load_from_json_file(path) -> LoadResult` (`.ok`, `.db`, `.errors`).
+- Produces: `GameContent.load_db(path := GameContent.CONTENT_PATH) -> ContentDB` ; `GameContent.CONTENT_PATH := "res://content/compiled/content.json"`.
+
+- [ ] **Step 1: Écrire le test qui échoue**
+
+Créer `tests/test_game_content.gd` :
+
+```gdscript
+extends GutTest
+
+const PATH := "res://content/compiled/content.json"
+
+func test_load_db_charge_le_contenu_compile():
+    if not FileAccess.file_exists(PATH):
+        pending("content.json non généré — lancer python scripts/build_content.py")
+        return
+    var db := GameContent.load_db()
+    assert_true(db.ingredients.has("tomate"), "l'ingrédient 'tomate' doit être chargé")
+    assert_true(db.cards.has("card_saboter"), "la carte 'card_saboter' doit être chargée")
+    assert_not_null(db.match_config, "match_config doit être chargé")
+
+func test_load_db_sur_fichier_absent_rend_une_db_vide_sans_planter():
+    # Chemin volontairement inexistant : on veut un échec bruyant mais pas un crash.
+    var db := GameContent.load_db("res://content/compiled/inexistant.json")
+    assert_eq(db.ingredients.size(), 0, "db vide plutôt qu'un plantage")
+```
+
+- [ ] **Step 2: Lancer le test pour vérifier qu'il échoue**
+
+Run : `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gtest=res://tests/test_game_content.gd -gexit`
+Expected : ÉCHEC — « Identifier "GameContent" not declared in the current scope ».
+
+- [ ] **Step 3: Écrire l'implémentation minimale**
+
+Créer `content/game_content.gd` :
+
+```gdscript
+class_name GameContent
+extends RefCounted
+
+# Chemin de chargement du contenu de PRODUCTION. Les tests utilisent la fixture
+# MatchContent ; ceci est ce que charge le jeu au démarrage.
+const CONTENT_PATH := "res://content/compiled/content.json"
+
+static func load_db(path: String = CONTENT_PATH) -> ContentDB:
+    var res := ContentLoader.load_from_json_file(path)
+    if not res.ok:
+        push_error("Contenu injouable (%s) : %s — lancer `python scripts/build_content.py`"
+            % [path, str(res.errors)])
+    return res.db
+```
+
+- [ ] **Step 4: Importer puis lancer le test pour vérifier qu'il passe**
+
+Run : `godot --headless --import` puis
+`godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gtest=res://tests/test_game_content.gd -gexit`
+Expected : PASS (2 tests). Le second test affiche une ligne `USER ERROR` : c'est le `push_error` attendu, il ne fait pas échouer GUT.
+
+- [ ] **Step 5: Lancer la suite complète (aucune régression)**
+
+Run : `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
+Expected : « All tests passed! », 131 tests (129 + 2).
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add content/game_content.gd content/game_content.gd.uid tests/test_game_content.gd tests/test_game_content.gd.uid
+git commit -m "feat(content): GameContent.load_db — chargement du contenu compilé en production"
+```
+
+---
+
+## Task 2 : `NetSession.events_produced` — l'hôte voit enfin ses propres événements
+
+Aujourd'hui `host_apply_local()` et `host_tick()` appellent `_broadcast(res.events)` puis **jettent** `res.events` : l'hôte ne peut afficher ni `judged`, ni `match_finished`, ni `card_played`, ni `intent_rejected`. Bloquant pour l'écran de jugement.
+
+**Files:**
+- Modify: `net/net_session.gd` (ajout d'un signal + deux émissions)
+- Test: `tests/test_net_session.gd` (étendre)
+
+**Interfaces:**
+- Consumes: `InMemoryTransport.pair(host_id, guest_id) -> Array`, `NetSession.create_host/create_guest`, `Intents.*`.
+- Produces: `signal events_produced(events: Array)` sur `NetSession`, émis **uniquement quand la liste n'est pas vide**, côté hôte comme côté invité.
+
+- [ ] **Step 1: Écrire les tests qui échouent**
+
+Ajouter à la fin de `tests/test_net_session.gd` :
+
+```gdscript
+func test_hote_emet_events_produced_sur_intent_local():
+    var state := GameCore.start_match(_db, _db.match_config, 7, ["p0", "p1"])
+    var pair := InMemoryTransport.pair("p0", "p1")
+    var host := NetSession.create_host(_db, state, pair[0], "p0", ["p1"])
+    var seen: Array = []
+    host.events_produced.connect(func(evs): seen.append_array(evs))
+    host.host_apply_local({"type": Intents.ADD_INGREDIENT, "ingredient_id": "tomate"})
+    assert_eq(seen.size(), 1, "l'hôte reçoit son propre événement")
+    assert_eq(String(seen[0]["type"]), "ingredient_added")
+
+func test_invite_emet_events_produced_sur_message_events():
+    var state := GameCore.start_match(_db, _db.match_config, 7, ["p0", "p1"])
+    var pair := InMemoryTransport.pair("p0", "p1")
+    var host := NetSession.create_host(_db, state, pair[0], "p0", ["p1"])
+    var guest := NetSession.create_guest(_db, pair[1], "p1", "p0")
+    var seen: Array = []
+    guest.events_produced.connect(func(evs): seen.append_array(evs))
+    host.host_apply_local({"type": Intents.ADD_ACTION, "action_id": "cuire"})
+    assert_eq(seen.size(), 1, "l'invité reçoit le même flux")
+    assert_eq(String(seen[0]["type"]), "action_added")
+
+func test_events_produced_ne_part_pas_sur_liste_vide():
+    var state := GameCore.start_match(_db, _db.match_config, 7, ["p0", "p1"])
+    var pair := InMemoryTransport.pair("p0", "p1")
+    var host := NetSession.create_host(_db, state, pair[0], "p0", ["p1"])
+    var count := [0]
+    host.events_produced.connect(func(_evs): count[0] += 1)
+    host.host_resync()   # _broadcast([]) : resync sans événement
+    assert_eq(count[0], 0, "un resync vide ne doit pas réveiller l'UI")
+```
+
+- [ ] **Step 2: Lancer les tests pour vérifier qu'ils échouent**
+
+Run : `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gtest=res://tests/test_net_session.gd -gexit`
+Expected : ÉCHEC — « Invalid access to property or key 'events_produced' ».
+
+- [ ] **Step 3: Écrire l'implémentation minimale**
+
+Dans `net/net_session.gd`, ajouter le signal sous les signaux existants :
+
+```gdscript
+signal events_produced(events: Array)
+```
+
+Puis émettre côté hôte, en tête de `_broadcast` :
+
+```gdscript
+func _broadcast(events: Array) -> void:
+    if not events.is_empty():
+        events_produced.emit(events)
+    _tick_id += 1
+    for pid in _peers:
+        _transport.send(pid, Protocol.build_events(events))
+        var view := GameCore.get_view(_db, _state, pid)
+        _transport.send(pid, Protocol.build_snapshot(view, _tick_id, int(_last_seq.get(pid, 0))))
+```
+
+Et côté invité, dans `_on_guest_message` :
+
+```gdscript
+        Protocol.KIND_EVENTS:
+            last_events = Protocol.read_events(msg)
+            if not last_events.is_empty():
+                events_produced.emit(last_events)
+```
+
+- [ ] **Step 4: Lancer les tests pour vérifier qu'ils passent**
+
+Run : `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gtest=res://tests/test_net_session.gd -gexit`
+Expected : PASS, tous les cas du fichier (anciens inclus).
+
+- [ ] **Step 5: Lancer la suite complète (le changement est additif)**
+
+Run : `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
+Expected : « All tests passed! », 134 tests.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add net/net_session.gd tests/test_net_session.gd
+git commit -m "feat(net): signal events_produced — l'hôte et l'invité reçoivent le même flux d'événements"
+```
+
+---
+
+## Task 3 : `MatchSession` — l'autoload qui tient la session et la boucle de frame
+
+**Files:**
+- Create: `presentation/match_session.gd`
+- Test: `tests/test_match_session.gd`
+
+**Interfaces:**
+- Consumes: `GameContent.load_db()` (T1), `NetSession.events_produced` (T2), `GameCore.start_match`, `InMemoryTransport.pair`, `WebSocketTransport`, `Intents`.
+- Produces (API consommée par toutes les scènes) :
+  - `boot(db: ContentDB) -> void` — injection de contenu (les tests s'en servent ; `_ready` charge sinon `GameContent.load_db()`)
+  - `start_local(time_scale := 1.0, seed_value := -1) -> void`
+  - `create_room(url := "ws://localhost:8080") -> void`
+  - `join_room(code: String, url := "ws://localhost:8080") -> void`
+  - `view() -> Dictionary` · `submit(intent: Dictionary) -> void` · `db() -> ContentDB` · `local_id() -> String` · `is_host() -> bool` · `leave() -> void` · `default_relay_url() -> String`
+  - signaux : `room_created(code: String)`, `match_started(is_host: bool)`, `view_updated(view: Dictionary)`, `events_received(events: Array)`, `session_paused(peer_id: String)`, `session_resumed(peer_id: String)`, `session_ended(reason: String)`
+
+- [ ] **Step 1: Écrire le test qui échoue**
+
+Créer `tests/test_match_session.gd` :
+
+```gdscript
+extends GutTest
+
+const MatchSessionScript := preload("res://presentation/match_session.gd")
+
+func _make() -> Node:
+    var ms = MatchSessionScript.new()
+    autofree(ms)
+    ms.boot(MatchContent.db())
+    return ms
+
+func test_mode_local_demarre_en_planning_chez_l_hote():
+    var ms := _make()
+    ms.start_local(1.0, 1234)
+    assert_true(ms.is_host(), "le mode local est toujours hôte")
+    assert_eq(ms.local_id(), "local")
+    assert_eq(int(ms.view()["phase"]), GameState.Phase.PLANNING)
+
+func test_submit_applique_l_intent_du_joueur_local():
+    var ms := _make()
+    ms.start_local(1.0, 1234)
+    ms.submit({"type": Intents.ADD_INGREDIENT, "ingredient_id": "boeuf"})
+    assert_eq(ms.view()["you"]["ingredients"], ["boeuf"])
+
+func test_l_adversaire_factice_est_deja_pret_donc_ready_bascule_en_execution():
+    var ms := _make()
+    ms.start_local(1.0, 1234)
+    ms.submit({"type": Intents.SET_READY, "ready": true})
+    assert_eq(int(ms.view()["phase"]), GameState.Phase.EXECUTION,
+        "les deux joueurs prêts → exécution, sans attendre le minuteur")
+
+func test_match_local_complet_jusqu_a_finished():
+    var ms := _make()
+    ms.start_local(1.0, 1234)
+    ms.submit({"type": Intents.ADD_INGREDIENT, "ingredient_id": "boeuf"})
+    ms.submit({"type": Intents.ADD_ACTION, "action_id": "cuire"})
+    ms.submit({"type": Intents.SET_READY, "ready": true})
+    var guard := 0
+    while int(ms.view()["phase"]) != GameState.Phase.FINISHED and guard < 100000:
+        ms._process(1.0)
+        guard += 1
+    assert_eq(int(ms.view()["phase"]), GameState.Phase.FINISHED, "le match local se termine")
+    assert_true((ms.view()["result"] as Dictionary).has("winner"), "un vainqueur est calculé")
+
+func test_view_updated_part_a_chaque_frame():
+    var ms := _make()
+    ms.start_local(1.0, 1234)
+    var count := [0]
+    ms.view_updated.connect(func(_v): count[0] += 1)
+    ms._process(0.016)
+    ms._process(0.016)
+    assert_eq(count[0], 2)
+
+func test_events_received_relaie_les_evenements_du_coeur():
+    var ms := _make()
+    ms.start_local(1.0, 1234)
+    var seen: Array = []
+    ms.events_received.connect(func(evs): seen.append_array(evs))
+    ms.submit({"type": Intents.ADD_INGREDIENT, "ingredient_id": "tomate"})
+    assert_true(seen.size() >= 1, "l'UI reçoit les événements")
+    assert_eq(String(seen[0]["type"]), "ingredient_added")
+
+func test_leave_remet_la_session_a_zero():
+    var ms := _make()
+    ms.start_local(1.0, 1234)
+    ms.leave()
+    assert_eq(ms.view(), {}, "plus de session → vue vide")
+    ms._process(0.016)   # ne doit pas planter
+```
+
+- [ ] **Step 2: Lancer le test pour vérifier qu'il échoue**
+
+Run : `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gtest=res://tests/test_match_session.gd -gexit`
+Expected : ÉCHEC — le `preload` de `res://presentation/match_session.gd` ne résout pas (fichier absent).
+
+- [ ] **Step 3: Écrire l'implémentation minimale**
+
+Créer `presentation/match_session.gd` :
+
+```gdscript
+extends Node
+
+# PAS de `class_name` : Godot 4 refuse qu'une classe globale porte le nom d'un
+# autoload. Cet autoload s'appelle MatchSession ; les tests chargent ce script
+# par chemin.
+#
+# Seul fichier de presentation/ autorisé à connaître GameCore, NetSession et les
+# transports. Les écrans ne parlent qu'à view() / submit() / db() et aux signaux.
+
+signal room_created(code: String)
+signal match_started(is_host: bool)
+signal view_updated(view: Dictionary)
+signal events_received(events: Array)
+signal session_paused(peer_id: String)
+signal session_resumed(peer_id: String)
+signal session_ended(reason: String)
+
+const DEFAULT_RELAY_URL := "ws://localhost:8080"
+
+var _db: ContentDB = null
+var _transport: ITransport = null
+var _session: NetSession = null
+var _dummy: NetSession = null        # mode local uniquement
+var _is_host: bool = false
+var _local_id: String = ""
+var _time_scale: float = 1.0
+
+func _ready() -> void:
+    if _db == null:
+        _db = GameContent.load_db()
+
+# Injection de contenu (tests). En jeu, _ready charge le contenu compilé.
+func boot(content_db: ContentDB) -> void:
+    _db = content_db
+
+func db() -> ContentDB:
+    return _db
+
+func local_id() -> String:
+    return _local_id
+
+func is_host() -> bool:
+    return _is_host
+
+func default_relay_url() -> String:
+    return DEFAULT_RELAY_URL
+
+func view() -> Dictionary:
+    if _session == null:
+        return {}
+    if _is_host:
+        return _session.host_view()
+    return _session.reconciler.current_view()
+
+func submit(intent: Dictionary) -> void:
+    if _session == null:
+        return
+    if _is_host:
+        _session.host_apply_local(intent)
+    else:
+        _session.send_intent(intent)
+
+func leave() -> void:
+    _session = null
+    _dummy = null
+    _transport = null
+    _is_host = false
+    _local_id = ""
+    _time_scale = 1.0
+
+# --- Mode local : boucle hôte + invité factice en mémoire ---
+# Même NetSession, même Protocol, même Reconciler que le vrai réseau : seul le
+# transport change. L'adversaire se déclare prêt et ne fait plus rien.
+func start_local(time_scale: float = 1.0, seed_value: int = -1) -> void:
+    var s: int = seed_value if seed_value >= 0 else int(randi())
+    _time_scale = time_scale
+    _is_host = true
+    _local_id = "local"
+    var p := InMemoryTransport.pair("local", "dummy")
+    _transport = p[0]
+    var state := GameCore.start_match(_db, _db.match_config, s, ["local", "dummy"])
+    _session = NetSession.create_host(_db, state, p[0], "local", ["dummy"])
+    _dummy = NetSession.create_guest(_db, p[1], "dummy", "local")
+    _wire(_session)
+    _dummy.send_intent({"type": Intents.SET_READY, "ready": true})
+    match_started.emit(true)
+
+# --- Réseau réel via le relais ---
+func create_room(url: String = DEFAULT_RELAY_URL) -> void:
+    _open_socket(url, "", true)
+
+func join_room(code: String, url: String = DEFAULT_RELAY_URL) -> void:
+    _open_socket(url, code, false)
+
+func _open_socket(url: String, code: String, create: bool) -> void:
+    _time_scale = 1.0
+    var t := WebSocketTransport.new()
+    _transport = t
+    t.room_created.connect(func(c: String): room_created.emit(c))
+    t.relay_error.connect(func(r: String): session_ended.emit("relais : " + r))
+    t.room_ready.connect(_on_room_ready)
+    if create:
+        t.connect_create(url)
+    else:
+        t.connect_join(url, code)
+
+func _on_room_ready(role: int, seed_value: int, _opponent_id: String) -> void:
+    _is_host = role == WebSocketTransport.ROLE_HOST
+    if _is_host:
+        _local_id = "host"
+        var state := GameCore.start_match(_db, _db.match_config, seed_value, ["host", "guest"])
+        _session = NetSession.create_host(_db, state, _transport, "host", ["guest"])
+    else:
+        _local_id = "guest"
+        _session = NetSession.create_guest(_db, _transport, "guest", "host")
+    _wire(_session)
+    match_started.emit(_is_host)
+
+func _wire(s: NetSession) -> void:
+    s.events_produced.connect(func(evs: Array): events_received.emit(evs))
+    s.session_paused.connect(func(pid: String): session_paused.emit(pid))
+    s.session_resumed.connect(func(pid: String): session_resumed.emit(pid))
+    s.session_aborted.connect(func(r: String): session_ended.emit(r))
+
+# Seule boucle de frame du projet.
+func _process(delta: float) -> void:
+    if _transport == null:
+        return
+    var d: float = delta * _time_scale
+    # Le transport est sondé AVANT toute session : c'est lui qui livre room_ready.
+    _transport.poll(d)
+    if _session == null:
+        return
+    if _is_host and _session.host_state().phase != GameState.Phase.FINISHED:
+        _session.host_tick(d)
+    view_updated.emit(view())
+```
+
+- [ ] **Step 4: Importer puis lancer le test pour vérifier qu'il passe**
+
+Run : `godot --headless --import` puis
+`godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gtest=res://tests/test_match_session.gd -gexit`
+Expected : PASS (7 tests).
+
+- [ ] **Step 5: Lancer la suite complète**
+
+Run : `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
+Expected : « All tests passed! », 141 tests.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add presentation/match_session.gd presentation/match_session.gd.uid tests/test_match_session.gd tests/test_match_session.gd.uid
+git commit -m "feat(presentation): autoload MatchSession — façade de session et boucle de frame"
+```
+
+---
+
+## Task 4 : `lobby.tscn` + coquille `match.tscn` — le jeu démarre
+
+Fin du ticket `food-wars-021` : on lance Godot, on clique « Partie locale », un match démarre et on voit la phase et le minuteur avancer. Les écrans de phase arrivent aux tâches suivantes.
+
+**Files:**
+- Create: `presentation/scenes/lobby.tscn`, `presentation/scenes/lobby.gd`, `presentation/scenes/match.tscn`, `presentation/scenes/match.gd`
+- Modify: `project.godot`
+
+**Interfaces:**
+- Consumes: l'autoload `MatchSession` (T3).
+- Produces: `match.gd` expose le point d'extension `_screen_for(phase: int) -> Control`, réécrit par T6 puis T8, et appelle `refresh(view: Dictionary)` sur l'écran courant s'il possède cette méthode. `lobby.gd` n'expose rien.
+
+- [ ] **Step 1: Déclarer l'autoload et la scène principale**
+
+Dans `project.godot`, ajouter la section `[autoload]` et compléter `[application]` :
+
+```
+[application]
+
+config/name="Food Wars"
+config/features=PackedStringArray("4.5")
+run/main_scene="res://presentation/scenes/lobby.tscn"
+
+[autoload]
+
+MatchSession="*res://presentation/match_session.gd"
+```
+
+Le `*` rend l'autoload actif (instancié comme nœud), pas seulement préchargé.
+
+- [ ] **Step 2: Écrire `lobby.gd`**
+
+Créer `presentation/scenes/lobby.gd` :
+
+```gdscript
+extends Control
+
+# Grey-box : toute la hiérarchie de Control est construite en code. Le .tscn ne
+# contient qu'un nœud racine portant ce script.
+
+const MATCH_SCENE := "res://presentation/scenes/match.tscn"
+
+var _url_input: LineEdit
+var _code_input: LineEdit
+var _status: Label
+
+func _ready() -> void:
+    _build()
+    MatchSession.room_created.connect(_on_room_created)
+    MatchSession.match_started.connect(_on_match_started)
+    MatchSession.session_ended.connect(_on_session_ended)
+
+func _build() -> void:
+    set_anchors_preset(Control.PRESET_FULL_RECT)
+    var box := VBoxContainer.new()
+    box.set_anchors_preset(Control.PRESET_CENTER)
+    box.custom_minimum_size = Vector2(420, 0)
+    add_child(box)
+
+    var title := Label.new()
+    title.text = "FOOD WARS"
+    box.add_child(title)
+
+    var local_btn := Button.new()
+    local_btn.text = "Partie locale (sans relais)"
+    local_btn.pressed.connect(_on_local_pressed)
+    box.add_child(local_btn)
+
+    var url_row := HBoxContainer.new()
+    var url_label := Label.new()
+    url_label.text = "Relais :"
+    _url_input = LineEdit.new()
+    _url_input.text = MatchSession.default_relay_url()
+    _url_input.custom_minimum_size = Vector2(240, 0)
+    url_row.add_child(url_label)
+    url_row.add_child(_url_input)
+    box.add_child(url_row)
+
+    var create_btn := Button.new()
+    create_btn.text = "Créer une room"
+    create_btn.pressed.connect(_on_create_pressed)
+    box.add_child(create_btn)
+
+    var join_row := HBoxContainer.new()
+    _code_input = LineEdit.new()
+    _code_input.placeholder_text = "CODE"
+    _code_input.custom_minimum_size = Vector2(120, 0)
+    var join_btn := Button.new()
+    join_btn.text = "Rejoindre"
+    join_btn.pressed.connect(_on_join_pressed)
+    join_row.add_child(_code_input)
+    join_row.add_child(join_btn)
+    box.add_child(join_row)
+
+    _status = Label.new()
+    _status.text = ""
+    box.add_child(_status)
+
+func _on_local_pressed() -> void:
+    # time_scale 6 : une partie de démonstration en ~1 min au lieu de 6,5.
+    _status.text = "Partie locale…"
+    MatchSession.start_local(6.0)
+
+func _on_create_pressed() -> void:
+    _status.text = "Connexion au relais…"
+    MatchSession.create_room(_url_input.text)
+
+func _on_join_pressed() -> void:
+    _status.text = "Connexion au relais…"
+    MatchSession.join_room(_code_input.text.strip_edges(), _url_input.text)
+
+func _on_room_created(code: String) -> void:
+    _status.text = "Code de room : %s — en attente de l'adversaire" % code
+
+func _on_match_started(is_host: bool) -> void:
+    _status.text = "Match démarré (%s)" % ("hôte" if is_host else "invité")
+    get_tree().change_scene_to_file(MATCH_SCENE)
+
+func _on_session_ended(reason: String) -> void:
+    _status.text = "Session terminée : %s" % reason
+```
+
+- [ ] **Step 3: Écrire `match.gd` (coquille)**
+
+Créer `presentation/scenes/match.gd` :
+
+```gdscript
+extends Control
+
+# Coquille de match : en-tête (phase + minuteur), bandeau d'état, et un
+# emplacement dans lequel on échange l'écran de la phase courante. Aucune règle
+# de jeu ici — uniquement de l'aiguillage.
+
+const LOBBY_SCENE := "res://presentation/scenes/lobby.tscn"
+
+const PHASE_NAMES := {
+    GameState.Phase.PLANNING: "PLANNING",
+    GameState.Phase.EXECUTION: "EXÉCUTION",
+    GameState.Phase.JUDGMENT: "JUGEMENT",
+    GameState.Phase.FINISHED: "TERMINÉ",
+}
+
+var _header: Label
+var _banner: Label
+var _slot: VBoxContainer
+var _screen: Control = null
+var _screen_phase: int = -1
+
+func _ready() -> void:
+    _build()
+    MatchSession.view_updated.connect(_on_view_updated)
+
+func _build() -> void:
+    set_anchors_preset(Control.PRESET_FULL_RECT)
+    var box := VBoxContainer.new()
+    box.set_anchors_preset(Control.PRESET_FULL_RECT)
+    add_child(box)
+
+    _header = Label.new()
+    _header.text = "—"
+    box.add_child(_header)
+
+    _banner = Label.new()
+    _banner.text = ""
+    box.add_child(_banner)
+
+    _slot = VBoxContainer.new()
+    _slot.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    box.add_child(_slot)
+
+func _on_view_updated(view: Dictionary) -> void:
+    if view.is_empty():
+        return
+    var phase: int = int(view.get("phase", GameState.Phase.PLANNING))
+    _header.text = "%s — %d s" % [
+        String(PHASE_NAMES.get(phase, "?")),
+        int(ceil(float(view.get("phase_time_left", 0.0)))),
+    ]
+    if phase != _screen_phase:
+        _screen_phase = phase
+        _swap_screen(_screen_for(phase))
+    if _screen != null and _screen.has_method("refresh"):
+        _screen.refresh(view)
+
+# Remplacé aux tâches 6 et 8 par les vrais écrans. Pour l'instant : rien.
+func _screen_for(_phase: int) -> Control:
+    return null
+
+func _swap_screen(screen: Control) -> void:
+    if _screen != null:
+        _slot.remove_child(_screen)
+        _screen.queue_free()
+    _screen = screen
+    if _screen != null:
+        _slot.add_child(_screen)
+```
+
+- [ ] **Step 4: Écrire les deux `.tscn`**
+
+Créer `presentation/scenes/lobby.tscn` :
+
+```
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://presentation/scenes/lobby.gd" id="1_lobby"]
+
+[node name="Lobby" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+script = ExtResource("1_lobby")
+```
+
+Créer `presentation/scenes/match.tscn` :
+
+```
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://presentation/scenes/match.gd" id="1_match"]
+
+[node name="Match" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+script = ExtResource("1_match")
+```
+
+- [ ] **Step 5: Vérifier que la suite headless reste verte**
+
+L'autoload est désormais instancié dans **tous** les runs, y compris GUT : il charge le contenu compilé au démarrage.
+
+Run : `godot --headless --import` puis `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
+Expected : « All tests passed! », 141 tests. Si `content/compiled/content.json` manque, un `USER ERROR` du `push_error` de `GameContent` apparaît sans faire échouer la suite — lancer alors `python scripts/build_content.py`.
+
+- [ ] **Step 6: Vérification manuelle**
+
+Run : `godot` (sans `--headless`, depuis la racine du projet).
+Attendu :
+1. Le lobby s'affiche avec le titre, les trois entrées et le champ de relais pré-rempli `ws://localhost:8080`.
+2. Cliquer « Partie locale » → bascule sur l'écran de match ; l'en-tête affiche `PLANNING — 150 s` puis un décompte qui descend (à vitesse ×6).
+3. Laisser tourner : l'en-tête passe à `EXÉCUTION`, puis `JUGEMENT`, puis `TERMINÉ`. Le corps de l'écran reste vide — c'est attendu à ce stade.
+
+- [ ] **Step 7: Commit**
+
+```bash
+git add presentation/scenes project.godot
+git commit -m "feat(presentation): lobby (local/créer/rejoindre) + coquille de match"
+```
+
+---
+
+## Task 5 : `ViewSignature` + `PlanningPresenter`
+
+Toute la logique de l'écran de planning, en `RefCounted` purs et testés. Aucun `Node` ici.
+
+**Files:**
+- Create: `presentation/view_models/view_signature.gd`, `presentation/view_models/planning_presenter.gd`
+- Test: `tests/test_view_signature.gd`, `tests/test_planning_presenter.gd`
+
+**Interfaces:**
+- Consumes: `GameCore.get_view(db, state, viewer_id) -> Dictionary` ; `db.match_config` (`MatchConfigRes`) ; `CardRes.Type` / `CardRes.Target` / `display_name` / `linked_action`.
+- Produces :
+  - `ViewSignature.of(view: Dictionary) -> String`
+  - `PlanningPresenter.budget_text(view) -> String`
+  - `PlanningPresenter.ingredient_catalog(db, view) -> Array` de `{id, name, cost, affordable}`
+  - `PlanningPresenter.chosen_ingredients(db, view) -> Array` de `{index, id, name, cost}`
+  - `PlanningPresenter.action_catalog(db, view) -> Array` de `{id, name, addable}`
+  - `PlanningPresenter.timeline_rows(db, view) -> Array` de `{index, id, name}`
+  - `PlanningPresenter.dish_rows(view) -> Array` de `{key, value}`
+  - `PlanningPresenter.hand_rows(db, view) -> Array` de `{card_id, name, playable, reason}`
+  - `PlanningPresenter.card_playable(view, card: CardRes) -> Dictionary` `{ok, error}`
+  - `PlanningPresenter.ready_button_text(view) -> String`
+  - constructeurs d'Intentions : `add_ingredient(id)`, `remove_ingredient(index)`, `add_action(id)`, `remove_action(index)`, `play_card(card_id)`, `toggle_ready(view)`
+
+- [ ] **Step 1: Écrire les tests de `ViewSignature`**
+
+Créer `tests/test_view_signature.gd` :
+
+```gdscript
+extends GutTest
+
+var _db: ContentDB
+
+func before_all():
+    _db = MatchContent.db()
+
+func _view() -> Dictionary:
+    var state := GameCore.start_match(_db, _db.match_config, 99, ["p0", "p1"])
+    return GameCore.get_view(_db, state, "p0")
+
+func test_deux_vues_identiques_ont_la_meme_signature():
+    assert_eq(ViewSignature.of(_view()), ViewSignature.of(_view()))
+
+func test_le_minuteur_ne_change_pas_la_signature():
+    var state := GameCore.start_match(_db, _db.match_config, 99, ["p0", "p1"])
+    var before := ViewSignature.of(GameCore.get_view(_db, state, "p0"))
+    state.phase_time_left -= 1.0
+    assert_eq(ViewSignature.of(GameCore.get_view(_db, state, "p0")), before,
+        "seul le minuteur a bougé : rien à redessiner")
+
+func test_ajouter_un_ingredient_change_la_signature():
+    var state := GameCore.start_match(_db, _db.match_config, 99, ["p0", "p1"])
+    var before := ViewSignature.of(GameCore.get_view(_db, state, "p0"))
+    GameCore.apply_intent(_db, state, "p0", {"type": Intents.ADD_INGREDIENT, "ingredient_id": "tomate"})
+    assert_ne(ViewSignature.of(GameCore.get_view(_db, state, "p0")), before)
+
+func test_un_changement_chez_l_adversaire_change_la_signature():
+    var state := GameCore.start_match(_db, _db.match_config, 99, ["p0", "p1"])
+    var before := ViewSignature.of(GameCore.get_view(_db, state, "p0"))
+    GameCore.apply_intent(_db, state, "p1", {"type": Intents.ADD_ACTION, "action_id": "cuire"})
+    assert_ne(ViewSignature.of(GameCore.get_view(_db, state, "p0")), before)
+
+func test_vue_vide_donne_signature_vide():
+    assert_eq(ViewSignature.of({}), "")
+```
+
+- [ ] **Step 2: Lancer pour vérifier l'échec**
+
+Run : `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gtest=res://tests/test_view_signature.gd -gexit`
+Expected : ÉCHEC — « Identifier "ViewSignature" not declared ».
+
+- [ ] **Step 3: Implémenter `ViewSignature`**
+
+Créer `presentation/view_models/view_signature.gd` :
+
+```gdscript
+class_name ViewSignature
+extends RefCounted
+
+# Empreinte du contenu AFFICHABLE d'une vue, minuteur exclu. MatchSession émet
+# view_updated à chaque frame (phase_time_left bouge en continu) ; un écran qui
+# reconstruirait ses listes à chaque émission clignoterait et perdrait la
+# sélection en cours. Signature identique ⇒ rien à redessiner.
+static func of(view: Dictionary) -> String:
+    if view.is_empty():
+        return ""
+    var you: Dictionary = view.get("you", {})
+    var parts: Array = [
+        str(view.get("phase", -1)),
+        str(you.get("budget_left", 0)),
+        ",".join(PackedStringArray(you.get("ingredients", []))),
+        ",".join(PackedStringArray(you.get("timeline", []))),
+        ",".join(PackedStringArray(you.get("hand", []))),
+        str(you.get("ready", false)),
+        str(you.get("exec_index", 0)),
+        JSON.stringify(view.get("result", {})),
+    ]
+    var opponents: Dictionary = view.get("opponents", {})
+    var ids: Array = opponents.keys()
+    ids.sort()
+    for id in ids:
+        var o: Dictionary = opponents[id]
+        parts.append("%s/%s/%s/%s/%s" % [
+            String(id),
+            ",".join(PackedStringArray(o.get("ingredients", []))),
+            ",".join(PackedStringArray(o.get("timeline", []))),
+            str(o.get("ready", false)),
+            str(o.get("exec_index", 0)),
+        ])
+    return "|".join(PackedStringArray(parts))
+```
+
+- [ ] **Step 4: Vérifier que les tests de signature passent**
+
+Run : `godot --headless --import` puis
+`godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gtest=res://tests/test_view_signature.gd -gexit`
+Expected : PASS (5 tests).
+
+- [ ] **Step 5: Écrire les tests du `PlanningPresenter`**
+
+Créer `tests/test_planning_presenter.gd` :
+
+```gdscript
+extends GutTest
+
+var _db: ContentDB
+
+func before_all():
+    _db = MatchContent.db()
+
+func _state() -> GameState:
+    return GameCore.start_match(_db, _db.match_config, 42, ["p0", "p1"])
+
+func _view_of(state: GameState) -> Dictionary:
+    return GameCore.get_view(_db, state, "p0")
+
+func test_budget_text_affiche_le_budget_restant():
+    assert_eq(PlanningPresenter.budget_text(_view_of(_state())), "Budget restant : 10")
+
+func test_catalogue_marque_abordable_selon_le_budget():
+    var state := _state()
+    state.players["p0"].budget_left = 2
+    var rows := PlanningPresenter.ingredient_catalog(_db, _view_of(state))
+    var by_id: Dictionary = {}
+    for r in rows:
+        by_id[r["id"]] = r
+    assert_true(by_id["tomate"]["affordable"], "tomate coûte 2, budget 2 → abordable")
+    assert_false(by_id["boeuf"]["affordable"], "boeuf coûte 3, budget 2 → hors budget")
+    assert_eq(String(by_id["boeuf"]["name"]), "Bœuf", "on affiche display_name")
+
+func test_catalogue_bloque_tout_a_la_limite_d_ingredients():
+    var state := _state()
+    state.players["p0"].ingredients = ["tomate", "tomate", "tomate", "tomate", "tomate", "tomate"]
+    var rows := PlanningPresenter.ingredient_catalog(_db, _view_of(state))
+    for r in rows:
+        assert_false(r["affordable"], "limite de 6 ingrédients atteinte")
+
+func test_ingredients_choisis_portent_leur_index():
+    var state := _state()
+    GameCore.apply_intent(_db, state, "p0", {"type": Intents.ADD_INGREDIENT, "ingredient_id": "tomate"})
+    GameCore.apply_intent(_db, state, "p0", {"type": Intents.ADD_INGREDIENT, "ingredient_id": "citron"})
+    var rows := PlanningPresenter.chosen_ingredients(_db, _view_of(state))
+    assert_eq(rows.size(), 2)
+    assert_eq(int(rows[1]["index"]), 1)
+    assert_eq(String(rows[1]["name"]), "Citron")
+
+func test_catalogue_d_actions_bloque_a_la_limite_de_timeline():
+    var state := _state()
+    state.players["p0"].timeline = ["cuire", "cuire", "cuire", "cuire", "cuire", "cuire"]
+    var rows := PlanningPresenter.action_catalog(_db, _view_of(state))
+    for r in rows:
+        assert_false(r["addable"], "limite de 6 actions atteinte")
+
+func test_timeline_rows_est_ordonnee_avec_index():
+    var state := _state()
+    GameCore.apply_intent(_db, state, "p0", {"type": Intents.ADD_ACTION, "action_id": "cuire"})
+    GameCore.apply_intent(_db, state, "p0", {"type": Intents.ADD_ACTION, "action_id": "mixer"})
+    var rows := PlanningPresenter.timeline_rows(_db, _view_of(state))
+    assert_eq(rows.size(), 2)
+    assert_eq(String(rows[0]["name"]), "Cuire")
+    assert_eq(int(rows[1]["index"]), 1)
+
+func test_dish_rows_couvre_toutes_les_stats():
+    var rows := PlanningPresenter.dish_rows(_view_of(_state()))
+    assert_eq(rows.size(), Stats.KEYS.size())
+
+func test_hand_rows_utilise_le_nom_affichable_et_la_jouabilite():
+    var state := _state()
+    state.players["p0"].hand = ["card_boost_umami", "card_saboter"]
+    var rows := PlanningPresenter.hand_rows(_db, _view_of(state))
+    var by_id: Dictionary = {}
+    for r in rows:
+        by_id[r["card_id"]] = r
+    assert_eq(String(by_id["card_boost_umami"]["name"]), "Umami+")
+    assert_true(by_id["card_boost_umami"]["playable"], "carte globale jouable en planning")
+    assert_false(by_id["card_saboter"]["playable"], "carte contextuelle injouable en planning")
+    assert_ne(String(by_id["card_saboter"]["reason"]), "", "un motif est fourni")
+
+func test_ready_button_text_bascule():
+    var state := _state()
+    assert_eq(PlanningPresenter.ready_button_text(_view_of(state)), "Je suis prêt")
+    state.players["p0"].ready = true
+    assert_eq(PlanningPresenter.ready_button_text(_view_of(state)), "Annuler prêt")
+
+func test_constructeurs_d_intentions():
+    assert_eq(PlanningPresenter.add_ingredient("tomate"),
+        {"type": Intents.ADD_INGREDIENT, "ingredient_id": "tomate"})
+    assert_eq(PlanningPresenter.remove_ingredient(2),
+        {"type": Intents.REMOVE_INGREDIENT, "index": 2})
+    assert_eq(PlanningPresenter.add_action("cuire"),
+        {"type": Intents.ADD_ACTION, "action_id": "cuire"})
+    assert_eq(PlanningPresenter.remove_action(0),
+        {"type": Intents.REMOVE_ACTION, "index": 0})
+    assert_eq(PlanningPresenter.play_card("card_saboter"),
+        {"type": Intents.PLAY_CARD, "card_id": "card_saboter"})
+
+func test_toggle_ready_inverse_l_etat_courant():
+    var state := _state()
+    assert_eq(PlanningPresenter.toggle_ready(_view_of(state)),
+        {"type": Intents.SET_READY, "ready": true})
+    state.players["p0"].ready = true
+    assert_eq(PlanningPresenter.toggle_ready(_view_of(state)),
+        {"type": Intents.SET_READY, "ready": false})
+```
+
+- [ ] **Step 6: Lancer pour vérifier l'échec**
+
+Run : `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gtest=res://tests/test_planning_presenter.gd -gexit`
+Expected : ÉCHEC — « Identifier "PlanningPresenter" not declared ».
+
+- [ ] **Step 7: Implémenter `PlanningPresenter`**
+
+Créer `presentation/view_models/planning_presenter.gd` :
+
+```gdscript
+class_name PlanningPresenter
+extends RefCounted
+
+# Pur : (vue, contenu) → lignes affichables, et (saisie) → dict d'Intention.
+# Aucun Node, aucun accès à l'état de jeu, aucun accès réseau.
+#
+# Les bornes de partie ne sont pas dans la vue (get_view rend phase,
+# phase_time_left, result, you, opponents) : on les lit dans db.match_config,
+# que le client a déjà chargé. Aucune modification de core/ n'est nécessaire.
+
+static func _you(view: Dictionary) -> Dictionary:
+    return view.get("you", {})
+
+static func _sorted_ids(d: Dictionary) -> Array:
+    var ids: Array = d.keys()
+    ids.sort()
+    return ids
+
+static func budget_text(view: Dictionary) -> String:
+    return "Budget restant : %d" % int(_you(view).get("budget_left", 0))
+
+static func ingredient_catalog(db: ContentDB, view: Dictionary) -> Array:
+    var you := _you(view)
+    var budget: int = int(you.get("budget_left", 0))
+    var chosen: int = (you.get("ingredients", []) as Array).size()
+    var room_left: bool = chosen < db.match_config.ingredients_per_player_max
+    var rows: Array = []
+    for id in _sorted_ids(db.ingredients):
+        var ing: IngredientRes = db.ingredients[id]
+        rows.append({
+            "id": ing.id,
+            "name": ing.display_name,
+            "cost": ing.cost,
+            "affordable": room_left and ing.cost <= budget,
+        })
+    return rows
+
+static func chosen_ingredients(db: ContentDB, view: Dictionary) -> Array:
+    var rows: Array = []
+    var ids: Array = _you(view).get("ingredients", [])
+    for i in range(ids.size()):
+        var ing: IngredientRes = db.ingredients[ids[i]]
+        rows.append({"index": i, "id": ing.id, "name": ing.display_name, "cost": ing.cost})
+    return rows
+
+static func action_catalog(db: ContentDB, view: Dictionary) -> Array:
+    var used: int = (_you(view).get("timeline", []) as Array).size()
+    var addable: bool = used < db.match_config.timeline_actions_max
+    var rows: Array = []
+    for id in _sorted_ids(db.actions):
+        var act: ActionRes = db.actions[id]
+        rows.append({"id": act.id, "name": act.display_name, "addable": addable})
+    return rows
+
+static func timeline_rows(db: ContentDB, view: Dictionary) -> Array:
+    var rows: Array = []
+    var ids: Array = _you(view).get("timeline", [])
+    for i in range(ids.size()):
+        var act: ActionRes = db.actions[ids[i]]
+        rows.append({"index": i, "id": act.id, "name": act.display_name})
+    return rows
+
+static func dish_rows(view: Dictionary) -> Array:
+    var dish: Dictionary = _you(view).get("dish", {})
+    var rows: Array = []
+    for k in Stats.KEYS:
+        rows.append({"key": k, "value": int(dish.get(k, 0))})
+    return rows
+
+# Rejoue la règle de CardResolver.is_playable à partir de la SEULE vue. La vue est
+# déjà relative à son lecteur (you / opponents), ce qui suffit à désigner la cible.
+# Duplication assumée, verrouillée par tests/test_card_playability_equivalence.gd.
+static func card_playable(view: Dictionary, card: CardRes) -> Dictionary:
+    var phase: int = int(view.get("phase", GameState.Phase.PLANNING))
+    if card.type == CardRes.Type.GLOBAL:
+        if phase == GameState.Phase.PLANNING or phase == GameState.Phase.EXECUTION:
+            return {"ok": true, "error": ""}
+        return {"ok": false, "error": "carte globale hors phase jouable"}
+    if phase != GameState.Phase.EXECUTION:
+        return {"ok": false, "error": "carte contextuelle jouable seulement en exécution"}
+    var target: Dictionary = _target_of(view, card)
+    if String(_current_action(target)) != card.linked_action:
+        return {"ok": false, "error": "action liée non en cours sur la cible"}
+    return {"ok": true, "error": ""}
+
+static func _target_of(view: Dictionary, card: CardRes) -> Dictionary:
+    if card.target == CardRes.Target.SELF:
+        return _you(view)
+    var opponents: Dictionary = view.get("opponents", {})
+    var ids := _sorted_ids(opponents)
+    if ids.is_empty():
+        return _you(view)
+    return opponents[ids[0]]
+
+static func _current_action(player_view: Dictionary) -> String:
+    var timeline: Array = player_view.get("timeline", [])
+    var idx: int = int(player_view.get("exec_index", 0))
+    if idx >= 0 and idx < timeline.size():
+        return String(timeline[idx])
+    return ""
+
+static func hand_rows(db: ContentDB, view: Dictionary) -> Array:
+    var rows: Array = []
+    for card_id in _you(view).get("hand", []):
+        if not db.cards.has(card_id):
+            continue
+        var card: CardRes = db.cards[card_id]
+        var verdict := card_playable(view, card)
+        rows.append({
+            "card_id": card.id,
+            "name": card.display_name,
+            "playable": bool(verdict["ok"]),
+            "reason": String(verdict["error"]),
+        })
+    return rows
+
+static func ready_button_text(view: Dictionary) -> String:
+    return "Annuler prêt" if bool(_you(view).get("ready", false)) else "Je suis prêt"
+
+# --- Constructeurs d'Intentions : les scènes ne manipulent aucun littéral ---
+static func add_ingredient(id: String) -> Dictionary:
+    return {"type": Intents.ADD_INGREDIENT, "ingredient_id": id}
+
+static func remove_ingredient(index: int) -> Dictionary:
+    return {"type": Intents.REMOVE_INGREDIENT, "index": index}
+
+static func add_action(id: String) -> Dictionary:
+    return {"type": Intents.ADD_ACTION, "action_id": id}
+
+static func remove_action(index: int) -> Dictionary:
+    return {"type": Intents.REMOVE_ACTION, "index": index}
+
+static func play_card(card_id: String) -> Dictionary:
+    return {"type": Intents.PLAY_CARD, "card_id": card_id}
+
+static func toggle_ready(view: Dictionary) -> Dictionary:
+    return {"type": Intents.SET_READY, "ready": not bool(_you(view).get("ready", false))}
+```
+
+- [ ] **Step 8: Vérifier que les tests passent**
+
+Run : `godot --headless --import` puis
+`godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gtest=res://tests/test_planning_presenter.gd -gexit`
+Expected : PASS (11 tests).
+
+- [ ] **Step 9: Suite complète**
+
+Run : `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
+Expected : « All tests passed! », 157 tests.
+
+- [ ] **Step 10: Commit**
+
+```bash
+git add presentation/view_models tests/test_view_signature.gd tests/test_view_signature.gd.uid tests/test_planning_presenter.gd tests/test_planning_presenter.gd.uid
+git commit -m "feat(presentation): ViewSignature + PlanningPresenter (logique pure testée)"
+```
+
+---
+
+## Task 6 : `planning_screen.gd` — l'écran de planning jouable
+
+**Files:**
+- Create: `presentation/scenes/planning_screen.gd`
+- Modify: `presentation/scenes/match.gd` (`_screen_for`)
+
+**Interfaces:**
+- Consumes: `PlanningPresenter.*` et `ViewSignature.of` (T5) ; l'autoload `MatchSession` (T3) ; la coquille appelle `refresh(view: Dictionary)` sur l'écran.
+- Produces: `PlanningScreen` — `class_name PlanningScreen extends Control`, méthode publique `refresh(view: Dictionary) -> void`.
+
+- [ ] **Step 1: Écrire l'écran**
+
+Créer `presentation/scenes/planning_screen.gd` :
+
+```gdscript
+class_name PlanningScreen
+extends Control
+
+# Câblage seul : aucun nom de champ de vue, aucun littéral d'intent. Tout passe
+# par PlanningPresenter.
+
+var _budget: Label
+var _catalog: ItemList
+var _chosen: ItemList
+var _actions: ItemList
+var _timeline: ItemList
+var _hand: ItemList
+var _dish: Label
+var _ready_btn: Button
+
+var _last_signature: String = ""
+var _view: Dictionary = {}
+var _catalog_ids: Array = []
+var _action_ids: Array = []
+var _hand_ids: Array = []
+
+func _init() -> void:
+    size_flags_vertical = Control.SIZE_EXPAND_FILL
+    _build()
+
+func _build() -> void:
+    var root := VBoxContainer.new()
+    root.set_anchors_preset(Control.PRESET_FULL_RECT)
+    add_child(root)
+
+    _budget = Label.new()
+    root.add_child(_budget)
+
+    var columns := HBoxContainer.new()
+    columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    root.add_child(columns)
+
+    _catalog = _titled_list(columns, "Ingrédients disponibles")
+    _catalog.item_activated.connect(_on_catalog_activated)
+    _chosen = _titled_list(columns, "Mon panier (double-clic = retirer)")
+    _chosen.item_activated.connect(_on_chosen_activated)
+    _actions = _titled_list(columns, "Actions disponibles")
+    _actions.item_activated.connect(_on_action_activated)
+    _timeline = _titled_list(columns, "Ma timeline (double-clic = retirer)")
+    _timeline.item_activated.connect(_on_timeline_activated)
+    _hand = _titled_list(columns, "Ma main (double-clic = jouer)")
+    _hand.item_activated.connect(_on_hand_activated)
+
+    _dish = Label.new()
+    root.add_child(_dish)
+
+    _ready_btn = Button.new()
+    _ready_btn.text = "Je suis prêt"
+    _ready_btn.pressed.connect(_on_ready_pressed)
+    root.add_child(_ready_btn)
+
+func _titled_list(parent: Control, title: String) -> ItemList:
+    var col := VBoxContainer.new()
+    col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    col.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    var label := Label.new()
+    label.text = title
+    col.add_child(label)
+    var list := ItemList.new()
+    list.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    col.add_child(list)
+    parent.add_child(col)
+    return list
+
+func refresh(view: Dictionary) -> void:
+    _view = view
+    var sig := ViewSignature.of(view)
+    if sig == _last_signature:
+        return
+    _last_signature = sig
+    var db := MatchSession.db()
+
+    _budget.text = PlanningPresenter.budget_text(view)
+    _ready_btn.text = PlanningPresenter.ready_button_text(view)
+
+    _catalog.clear()
+    _catalog_ids.clear()
+    for row in PlanningPresenter.ingredient_catalog(db, view):
+        var idx := _catalog.add_item("%s (%d)" % [row["name"], row["cost"]])
+        _catalog.set_item_disabled(idx, not bool(row["affordable"]))
+        _catalog_ids.append(row["id"])
+
+    _chosen.clear()
+    for row in PlanningPresenter.chosen_ingredients(db, view):
+        _chosen.add_item("%s (%d)" % [row["name"], row["cost"]])
+
+    _actions.clear()
+    _action_ids.clear()
+    for row in PlanningPresenter.action_catalog(db, view):
+        var aidx := _actions.add_item(String(row["name"]))
+        _actions.set_item_disabled(aidx, not bool(row["addable"]))
+        _action_ids.append(row["id"])
+
+    _timeline.clear()
+    for row in PlanningPresenter.timeline_rows(db, view):
+        _timeline.add_item("%d. %s" % [int(row["index"]) + 1, row["name"]])
+
+    _hand.clear()
+    _hand_ids.clear()
+    for row in PlanningPresenter.hand_rows(db, view):
+        var hidx := _hand.add_item(String(row["name"]))
+        _hand.set_item_disabled(hidx, not bool(row["playable"]))
+        if not bool(row["playable"]):
+            _hand.set_item_tooltip(hidx, String(row["reason"]))
+        _hand_ids.append(row["card_id"])
+
+    var stats: Array = []
+    for row in PlanningPresenter.dish_rows(view):
+        stats.append("%s %d" % [row["key"], row["value"]])
+    _dish.text = "Plat : " + "  ".join(PackedStringArray(stats))
+
+func _on_catalog_activated(index: int) -> void:
+    MatchSession.submit(PlanningPresenter.add_ingredient(String(_catalog_ids[index])))
+
+func _on_chosen_activated(index: int) -> void:
+    MatchSession.submit(PlanningPresenter.remove_ingredient(index))
+
+func _on_action_activated(index: int) -> void:
+    MatchSession.submit(PlanningPresenter.add_action(String(_action_ids[index])))
+
+func _on_timeline_activated(index: int) -> void:
+    MatchSession.submit(PlanningPresenter.remove_action(index))
+
+func _on_hand_activated(index: int) -> void:
+    MatchSession.submit(PlanningPresenter.play_card(String(_hand_ids[index])))
+
+func _on_ready_pressed() -> void:
+    MatchSession.submit(PlanningPresenter.toggle_ready(_view))
+```
+
+- [ ] **Step 2: Brancher l'écran dans la coquille**
+
+Dans `presentation/scenes/match.gd`, remplacer `_screen_for` par :
+
+```gdscript
+func _screen_for(phase: int) -> Control:
+    if phase == GameState.Phase.PLANNING:
+        return PlanningScreen.new()
+    return null
+```
+
+- [ ] **Step 3: Importer et vérifier que la suite reste verte**
+
+Run : `godot --headless --import` puis `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
+Expected : « All tests passed! », 157 tests (aucun test nouveau — l'écran est du câblage, sa logique est déjà couverte par T5).
+
+- [ ] **Step 4: Vérification manuelle**
+
+Run : `godot`
+Attendu :
+1. Lobby → « Partie locale » → l'écran de planning s'affiche : budget 10, cinq colonnes remplies.
+2. Double-cliquer un ingrédient abordable → il apparaît dans « Mon panier », le budget diminue, la ligne « Plat » change.
+3. Dépenser jusqu'à ce que le budget ne couvre plus rien → les entrées trop chères deviennent grisées.
+4. Double-cliquer dans « Mon panier » → l'ingrédient repart, le budget remonte.
+5. Ajouter des actions → elles apparaissent numérotées dans la timeline ; à 6 actions, le catalogue d'actions se grise.
+6. Dans « Ma main », `Umami+` est actif et `Sabotage` grisé (survoler affiche le motif).
+7. Cliquer « Je suis prêt » → le bouton devient « Annuler prêt », puis la phase bascule en EXÉCUTION (l'adversaire factice est déjà prêt) et le corps de l'écran redevient vide — attendu jusqu'à T8.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add presentation/scenes/planning_screen.gd presentation/scenes/planning_screen.gd.uid presentation/scenes/match.gd
+git commit -m "feat(presentation): écran de planning jouable (ingrédients, timeline, main)"
+```
+
+---
+
+## Task 7 : `ExecutionPresenter`, `JudgmentPresenter` et le test d'équivalence
+
+**Files:**
+- Create: `presentation/view_models/execution_presenter.gd`, `presentation/view_models/judgment_presenter.gd`
+- Test: `tests/test_execution_presenter.gd`, `tests/test_judgment_presenter.gd`, `tests/test_card_playability_equivalence.gd`
+
+**Interfaces:**
+- Consumes: `PlanningPresenter.card_playable(view, card)` et `hand_rows(db, view)` (T5) ; `CardResolver.is_playable(state, caster_id, card)` (cœur, pour l'équivalence).
+- Produces:
+  - `ExecutionPresenter.timeline_progress(db, view) -> Array` de `{index, name, state}` avec `state` ∈ `"done"` / `"current"` / `"pending"`
+  - `ExecutionPresenter.opponent_rows(db, view) -> Array` de `{id, timeline_text, dish_text, ready, hand_count}`
+  - `JudgmentPresenter.verdict_lines(view, local_id) -> Array` de `String`
+  - `JudgmentPresenter.outcome_text(view, local_id) -> String` (`"VICTOIRE"` / `"DÉFAITE"` / `"ÉGALITÉ"` / `"—"`)
+
+- [ ] **Step 1: Écrire le test d'équivalence de jouabilité**
+
+C'est le garde-fou de la duplication de règle décrite en §7 de la spec. Créer `tests/test_card_playability_equivalence.gd` :
+
+```gdscript
+extends GutTest
+
+# La jouabilité d'une carte est recalculée dans PlanningPresenter à partir de la
+# seule vue, parce que l'invité n'a pas de GameState. Ce test verrouille
+# l'équivalence avec la règle du cœur : si CardResolver change, il casse ici.
+
+var _db: ContentDB
+
+func before_all():
+    _db = MatchContent.db()
+
+func _assert_equivalent(state: GameState, card_id: String, label: String) -> void:
+    var card: CardRes = _db.cards[card_id]
+    var expected := CardResolver.is_playable(state, "p0", card)
+    var actual := PlanningPresenter.card_playable(GameCore.get_view(_db, state, "p0"), card)
+    assert_eq(bool(actual["ok"]), bool(expected["ok"]),
+        "%s : verdict presenter ≠ verdict cœur" % label)
+
+func test_carte_globale_en_planning():
+    var state := GameCore.start_match(_db, _db.match_config, 5, ["p0", "p1"])
+    _assert_equivalent(state, "card_boost_umami", "globale / planning")
+
+func test_carte_globale_en_jugement():
+    var state := GameCore.start_match(_db, _db.match_config, 5, ["p0", "p1"])
+    state.phase = GameState.Phase.JUDGMENT
+    _assert_equivalent(state, "card_boost_umami", "globale / jugement")
+
+func test_carte_contextuelle_en_planning():
+    var state := GameCore.start_match(_db, _db.match_config, 5, ["p0", "p1"])
+    _assert_equivalent(state, "card_saboter", "contextuelle / planning")
+
+func test_carte_contextuelle_action_liee_en_cours_chez_la_cible():
+    # card_saboter cible l'adversaire et est liée à "cuire".
+    var state := GameCore.start_match(_db, _db.match_config, 5, ["p0", "p1"])
+    state.phase = GameState.Phase.EXECUTION
+    state.players["p1"].timeline = ["cuire", "mixer"]
+    state.players["p1"].exec_index = 0
+    _assert_equivalent(state, "card_saboter", "contextuelle / action liée en cours")
+
+func test_carte_contextuelle_autre_action_en_cours_chez_la_cible():
+    var state := GameCore.start_match(_db, _db.match_config, 5, ["p0", "p1"])
+    state.phase = GameState.Phase.EXECUTION
+    state.players["p1"].timeline = ["cuire", "mixer"]
+    state.players["p1"].exec_index = 1
+    _assert_equivalent(state, "card_saboter", "contextuelle / autre action en cours")
+
+func test_carte_contextuelle_timeline_terminee_chez_la_cible():
+    var state := GameCore.start_match(_db, _db.match_config, 5, ["p0", "p1"])
+    state.phase = GameState.Phase.EXECUTION
+    state.players["p1"].timeline = ["cuire"]
+    state.players["p1"].exec_index = 1
+    _assert_equivalent(state, "card_saboter", "contextuelle / timeline terminée")
+
+func test_carte_globale_en_execution():
+    var state := GameCore.start_match(_db, _db.match_config, 5, ["p0", "p1"])
+    state.phase = GameState.Phase.EXECUTION
+    _assert_equivalent(state, "card_boost_umami", "globale / exécution")
+```
+
+- [ ] **Step 2: Lancer le test d'équivalence**
+
+Run : `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gtest=res://tests/test_card_playability_equivalence.gd -gexit`
+Expected : PASS (7 tests) — `PlanningPresenter.card_playable` existe déjà depuis T5. Si un cas échoue, c'est `card_playable` qui est faux : corriger le presenter, jamais le cœur.
+
+- [ ] **Step 3: Écrire les tests des deux presenters**
+
+Créer `tests/test_execution_presenter.gd` :
+
+```gdscript
+extends GutTest
+
+var _db: ContentDB
+
+func before_all():
+    _db = MatchContent.db()
+
+func _state_in_execution() -> GameState:
+    var state := GameCore.start_match(_db, _db.match_config, 11, ["p0", "p1"])
+    state.phase = GameState.Phase.EXECUTION
+    state.players["p0"].timeline = ["cuire", "mixer", "assaisonner"]
+    state.players["p0"].exec_index = 1
+    state.players["p1"].timeline = ["mixer"]
+    state.players["p1"].exec_index = 0
+    return state
+
+func test_progression_marque_fait_courant_et_a_venir():
+    var view := GameCore.get_view(_db, _state_in_execution(), "p0")
+    var rows := ExecutionPresenter.timeline_progress(_db, view)
+    assert_eq(rows.size(), 3)
+    assert_eq(String(rows[0]["state"]), "done")
+    assert_eq(String(rows[1]["state"]), "current")
+    assert_eq(String(rows[2]["state"]), "pending")
+    assert_eq(String(rows[1]["name"]), "Mixer")
+
+func test_opponent_rows_n_expose_jamais_la_main_adverse():
+    var view := GameCore.get_view(_db, _state_in_execution(), "p0")
+    var rows := ExecutionPresenter.opponent_rows(_db, view)
+    assert_eq(rows.size(), 1)
+    assert_eq(String(rows[0]["id"]), "p1")
+    assert_true(rows[0].has("hand_count"), "seul le nombre de cartes est connu")
+    assert_false(rows[0].has("hand"), "la main adverse ne doit jamais remonter")
+    assert_string_contains(String(rows[0]["timeline_text"]), "Mixer")
+```
+
+Créer `tests/test_judgment_presenter.gd` :
+
+```gdscript
+extends GutTest
+
+var _db: ContentDB
+
+func before_all():
+    _db = MatchContent.db()
+
+func _judged(winner: String) -> Dictionary:
+    var state := GameCore.start_match(_db, _db.match_config, 13, ["p0", "p1"])
+    state.phase = GameState.Phase.JUDGMENT
+    state.result = {"scores": {"p0": 12.0, "p1": 7.0}, "winner": winner}
+    return GameCore.get_view(_db, state, "p0")
+
+func test_victoire_du_joueur_local():
+    assert_eq(JudgmentPresenter.outcome_text(_judged("p0"), "p0"), "VICTOIRE")
+
+func test_defaite_du_joueur_local():
+    assert_eq(JudgmentPresenter.outcome_text(_judged("p1"), "p0"), "DÉFAITE")
+
+func test_egalite():
+    assert_eq(JudgmentPresenter.outcome_text(_judged(""), "p0"), "ÉGALITÉ")
+
+func test_sans_resultat_encore():
+    var state := GameCore.start_match(_db, _db.match_config, 13, ["p0", "p1"])
+    assert_eq(JudgmentPresenter.outcome_text(GameCore.get_view(_db, state, "p0"), "p0"), "—")
+
+func test_lignes_de_verdict_distinguent_vous_et_l_adversaire():
+    var lines := JudgmentPresenter.verdict_lines(_judged("p0"), "p0")
+    assert_eq(lines.size(), 2)
+    assert_string_contains(lines[0], "Vous")
+    assert_string_contains(lines[1], "p1")
+```
+
+- [ ] **Step 4: Lancer pour vérifier l'échec**
+
+Run : `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gtest=res://tests/test_execution_presenter.gd -gexit`
+Expected : ÉCHEC — « Identifier "ExecutionPresenter" not declared ».
+
+- [ ] **Step 5: Implémenter `ExecutionPresenter`**
+
+Créer `presentation/view_models/execution_presenter.gd` :
+
+```gdscript
+class_name ExecutionPresenter
+extends RefCounted
+
+# La vue publique d'un adversaire (GameCore._public_view) contient ingredients,
+# timeline, ready, exec_index, dish, hand_count, deck_count — jamais sa main.
+# L'anti-triche est porté par get_view : la présentation n'a rien à filtrer.
+
+static func timeline_progress(db: ContentDB, view: Dictionary) -> Array:
+    var you: Dictionary = view.get("you", {})
+    var ids: Array = you.get("timeline", [])
+    var cursor: int = int(you.get("exec_index", 0))
+    var rows: Array = []
+    for i in range(ids.size()):
+        var act: ActionRes = db.actions[ids[i]]
+        var status := "pending"
+        if i < cursor:
+            status = "done"
+        elif i == cursor:
+            status = "current"
+        rows.append({"index": i, "name": act.display_name, "state": status})
+    return rows
+
+static func opponent_rows(db: ContentDB, view: Dictionary) -> Array:
+    var opponents: Dictionary = view.get("opponents", {})
+    var ids: Array = opponents.keys()
+    ids.sort()
+    var rows: Array = []
+    for id in ids:
+        var o: Dictionary = opponents[id]
+        rows.append({
+            "id": String(id),
+            "timeline_text": _action_names(db, o.get("timeline", []), int(o.get("exec_index", 0))),
+            "dish_text": _dish_text(o.get("dish", {})),
+            "ready": bool(o.get("ready", false)),
+            "hand_count": int(o.get("hand_count", 0)),
+        })
+    return rows
+
+static func _action_names(db: ContentDB, ids: Array, cursor: int) -> String:
+    var parts: Array = []
+    for i in range(ids.size()):
+        var act: ActionRes = db.actions[ids[i]]
+        if i == cursor:
+            parts.append("[%s]" % act.display_name)
+        else:
+            parts.append(act.display_name)
+    return " → ".join(PackedStringArray(parts))
+
+static func _dish_text(dish: Dictionary) -> String:
+    var parts: Array = []
+    for k in Stats.KEYS:
+        parts.append("%s %d" % [k, int(dish.get(k, 0))])
+    return "  ".join(PackedStringArray(parts))
+```
+
+- [ ] **Step 6: Implémenter `JudgmentPresenter`**
+
+Créer `presentation/view_models/judgment_presenter.gd` :
+
+```gdscript
+class_name JudgmentPresenter
+extends RefCounted
+
+# La vue ne porte pas l'identité de son lecteur (you / opponents sont relatifs) :
+# le local_id vient de MatchSession.local_id().
+
+static func outcome_text(view: Dictionary, local_id: String) -> String:
+    var result: Dictionary = view.get("result", {})
+    if result.is_empty() or not result.has("winner"):
+        return "—"
+    var winner := String(result.get("winner", ""))
+    if winner == "":
+        return "ÉGALITÉ"
+    return "VICTOIRE" if winner == local_id else "DÉFAITE"
+
+static func verdict_lines(view: Dictionary, local_id: String) -> Array:
+    var result: Dictionary = view.get("result", {})
+    var scores: Dictionary = result.get("scores", {})
+    var ids: Array = scores.keys()
+    ids.sort()
+    var lines: Array = []
+    for id in ids:
+        var who := "Vous" if String(id) == local_id else String(id)
+        lines.append("%s : %.1f" % [who, float(scores[id])])
+    return lines
+```
+
+Note : `verdict_lines` trie par identifiant, et `local_id` vaut `"local"`/`"host"`/`"guest"` ; le test ci-dessus utilise `"p0"`/`"p1"`, dont l'ordre place bien le joueur local en premier.
+
+- [ ] **Step 7: Vérifier que tout passe**
+
+Run : `godot --headless --import` puis
+`godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
+Expected : « All tests passed! », 171 tests.
+
+- [ ] **Step 8: Commit**
+
+```bash
+git add presentation/view_models/execution_presenter.gd presentation/view_models/execution_presenter.gd.uid presentation/view_models/judgment_presenter.gd presentation/view_models/judgment_presenter.gd.uid tests/test_execution_presenter.gd tests/test_execution_presenter.gd.uid tests/test_judgment_presenter.gd tests/test_judgment_presenter.gd.uid tests/test_card_playability_equivalence.gd tests/test_card_playability_equivalence.gd.uid
+git commit -m "feat(presentation): presenters exécution/jugement + test d'équivalence de jouabilité"
+```
+
+---
+
+## Task 8 : Écrans d'exécution et de jugement
+
+**Files:**
+- Create: `presentation/scenes/execution_screen.gd`, `presentation/scenes/judgment_screen.gd`
+- Modify: `presentation/scenes/match.gd` (`_screen_for`)
+
+**Interfaces:**
+- Consumes: `ExecutionPresenter.*`, `JudgmentPresenter.*` (T7), `PlanningPresenter.hand_rows` / `play_card` (T5), `ViewSignature.of` (T5), l'autoload `MatchSession`.
+- Produces: `class_name ExecutionScreen extends Control` et `class_name JudgmentScreen extends Control`, toutes deux avec `refresh(view: Dictionary) -> void`.
+
+- [ ] **Step 1: Écrire `execution_screen.gd`**
+
+Créer `presentation/scenes/execution_screen.gd` :
+
+```gdscript
+class_name ExecutionScreen
+extends Control
+
+# En exécution, le seul geste autorisé par le cœur est PLAY_CARD.
+
+var _progress: ItemList
+var _hand: ItemList
+var _opponent: Label
+var _last_signature: String = ""
+var _hand_ids: Array = []
+
+func _init() -> void:
+    size_flags_vertical = Control.SIZE_EXPAND_FILL
+    _build()
+
+func _build() -> void:
+    var root := VBoxContainer.new()
+    root.set_anchors_preset(Control.PRESET_FULL_RECT)
+    add_child(root)
+
+    var columns := HBoxContainer.new()
+    columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    root.add_child(columns)
+
+    var left := VBoxContainer.new()
+    left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    var l1 := Label.new()
+    l1.text = "Ma timeline"
+    left.add_child(l1)
+    _progress = ItemList.new()
+    _progress.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    left.add_child(_progress)
+    columns.add_child(left)
+
+    var right := VBoxContainer.new()
+    right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    var l2 := Label.new()
+    l2.text = "Ma main (double-clic = jouer)"
+    right.add_child(l2)
+    _hand = ItemList.new()
+    _hand.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    _hand.item_activated.connect(_on_hand_activated)
+    right.add_child(_hand)
+    columns.add_child(right)
+
+    _opponent = Label.new()
+    root.add_child(_opponent)
+
+func refresh(view: Dictionary) -> void:
+    var sig := ViewSignature.of(view)
+    if sig == _last_signature:
+        return
+    _last_signature = sig
+    var db := MatchSession.db()
+
+    _progress.clear()
+    for row in ExecutionPresenter.timeline_progress(db, view):
+        var marker := "…"
+        if String(row["state"]) == "done":
+            marker = "✔"
+        elif String(row["state"]) == "current":
+            marker = "▶"
+        _progress.add_item("%s %s" % [marker, row["name"]])
+
+    _hand.clear()
+    _hand_ids.clear()
+    for row in PlanningPresenter.hand_rows(db, view):
+        var idx := _hand.add_item(String(row["name"]))
+        _hand.set_item_disabled(idx, not bool(row["playable"]))
+        if not bool(row["playable"]):
+            _hand.set_item_tooltip(idx, String(row["reason"]))
+        _hand_ids.append(row["card_id"])
+
+    var lines: Array = []
+    for row in ExecutionPresenter.opponent_rows(db, view):
+        lines.append("%s — %s | main : %d | plat : %s" % [
+            row["id"], row["timeline_text"], int(row["hand_count"]), row["dish_text"],
+        ])
+    _opponent.text = "\n".join(PackedStringArray(lines))
+
+func _on_hand_activated(index: int) -> void:
+    MatchSession.submit(PlanningPresenter.play_card(String(_hand_ids[index])))
+```
+
+- [ ] **Step 2: Écrire `judgment_screen.gd`**
+
+Créer `presentation/scenes/judgment_screen.gd` :
+
+```gdscript
+class_name JudgmentScreen
+extends Control
+
+var _outcome: Label
+var _lines: Label
+var _last_signature: String = ""
+
+func _init() -> void:
+    size_flags_vertical = Control.SIZE_EXPAND_FILL
+    _build()
+
+func _build() -> void:
+    var root := VBoxContainer.new()
+    root.set_anchors_preset(Control.PRESET_FULL_RECT)
+    add_child(root)
+    _outcome = Label.new()
+    _outcome.text = "—"
+    root.add_child(_outcome)
+    _lines = Label.new()
+    root.add_child(_lines)
+
+func refresh(view: Dictionary) -> void:
+    var sig := ViewSignature.of(view)
+    if sig == _last_signature:
+        return
+    _last_signature = sig
+    var me := MatchSession.local_id()
+    _outcome.text = JudgmentPresenter.outcome_text(view, me)
+    _lines.text = "\n".join(PackedStringArray(JudgmentPresenter.verdict_lines(view, me)))
+```
+
+- [ ] **Step 3: Aiguiller les trois phases dans la coquille**
+
+Dans `presentation/scenes/match.gd`, remplacer `_screen_for` par :
+
+```gdscript
+func _screen_for(phase: int) -> Control:
+    match phase:
+        GameState.Phase.PLANNING:
+            return PlanningScreen.new()
+        GameState.Phase.EXECUTION:
+            return ExecutionScreen.new()
+        GameState.Phase.JUDGMENT, GameState.Phase.FINISHED:
+            return JudgmentScreen.new()
+        _:
+            return null
+```
+
+- [ ] **Step 4: Importer et vérifier que la suite reste verte**
+
+Run : `godot --headless --import` puis `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
+Expected : « All tests passed! », 171 tests.
+
+- [ ] **Step 5: Vérification manuelle**
+
+Run : `godot`
+Attendu :
+1. Partie locale → planning → composer un plat (≥ 1 ingrédient, ≥ 2 actions) → « Je suis prêt ».
+2. L'écran d'exécution s'affiche : la timeline se coche progressivement (`✔` / `▶` / `…`), la ligne adversaire montre sa progression entre crochets et son nombre de cartes en main — **jamais** l'identité de ses cartes.
+3. Quand une carte contextuelle devient jouable (action liée en cours chez la cible), elle se dé-grise. La jouer modifie le plat affiché au tour suivant.
+4. Fin de l'exécution → écran de jugement : `VICTOIRE` / `DÉFAITE` / `ÉGALITÉ` et les deux scores.
+5. L'en-tête passe à `TERMINÉ` et l'écran de jugement reste affiché.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add presentation/scenes/execution_screen.gd presentation/scenes/execution_screen.gd.uid presentation/scenes/judgment_screen.gd presentation/scenes/judgment_screen.gd.uid presentation/scenes/match.gd
+git commit -m "feat(presentation): écrans d'exécution et de jugement"
+```
+
+---
+
+## Task 9 : Pannes réseau, retour au lobby, checklist manuelle
+
+Ticket `food-wars-024` : la partie est jouable de bout en bout, y compris quand le réseau lâche.
+
+**Files:**
+- Modify: `presentation/scenes/match.gd` (bandeau + bouton de retour)
+- Modify: `docs/MANUAL-E2E.md`
+
+**Interfaces:**
+- Consumes: signaux `session_paused` / `session_resumed` / `session_ended` / `events_received` de `MatchSession` (T3).
+- Produces: rien de consommé par une tâche ultérieure.
+
+- [ ] **Step 1: Bandeau d'état et retour au lobby dans la coquille**
+
+Dans `presentation/scenes/match.gd`, compléter `_ready` et `_build`, et ajouter les gestionnaires :
+
+```gdscript
+func _ready() -> void:
+    _build()
+    MatchSession.view_updated.connect(_on_view_updated)
+    MatchSession.session_paused.connect(_on_session_paused)
+    MatchSession.session_resumed.connect(_on_session_resumed)
+    MatchSession.session_ended.connect(_on_session_ended)
+    MatchSession.events_received.connect(_on_events_received)
+```
+
+Dans `_build`, après l'ajout de `_slot`, ajouter le bouton de sortie :
+
+```gdscript
+    var quit_btn := Button.new()
+    quit_btn.text = "Quitter la partie"
+    quit_btn.pressed.connect(_on_quit_pressed)
+    box.add_child(quit_btn)
+```
+
+Puis, à la fin du fichier :
+
+```gdscript
+func _on_session_paused(peer_id: String) -> void:
+    _banner.text = "%s s'est déconnecté — 30 s pour revenir…" % peer_id
+
+func _on_session_resumed(peer_id: String) -> void:
+    _banner.text = "%s est de retour." % peer_id
+
+func _on_session_ended(reason: String) -> void:
+    _banner.text = "Partie interrompue : %s" % reason
+
+func _on_events_received(events: Array) -> void:
+    # Le cœur ne nomme pas l'auteur d'un rejet et _broadcast l'envoie aux deux
+    # pairs : le bandeau peut donc s'allumer chez l'adversaire. Limitation connue,
+    # documentée en §8 de la spec.
+    for e in events:
+        if String(e.get("type", "")) == "intent_rejected":
+            _banner.text = "Action refusée : %s" % String(e.get("reason", ""))
+            return
+
+func _on_quit_pressed() -> void:
+    MatchSession.leave()
+    get_tree().change_scene_to_file(LOBBY_SCENE)
+```
+
+- [ ] **Step 2: Vérifier que la suite reste verte**
+
+Run : `godot --headless --import` puis `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
+Expected : « All tests passed! », 171 tests.
+
+- [ ] **Step 3: Étendre la checklist manuelle**
+
+Ajouter à la fin de `docs/MANUAL-E2E.md` une section :
+
+```markdown
+## Couche de présentation (Plan 4)
+
+### A. Partie locale (aucun relais requis)
+
+1. `godot` → le lobby s'affiche, champ relais pré-rempli `ws://localhost:8080`.
+2. « Partie locale » → écran de planning, budget 10.
+3. Composer un plat : ingrédients (les trop chers sont grisés), 2-3 actions,
+   puis « Je suis prêt ».
+4. Exécution : la timeline se coche (`✔` / `▶` / `…`), la ligne adversaire
+   affiche son avancement et son **nombre** de cartes, jamais leur identité.
+5. Jugement : VICTOIRE / DÉFAITE / ÉGALITÉ + les deux scores.
+6. « Quitter la partie » → retour au lobby, on peut relancer une partie.
+
+### B. Partie en réseau réel (deux instances + relais)
+
+1. `node relay/server.js` dans un terminal.
+2. Instance A : « Créer une room » → un code s'affiche dans le lobby.
+3. Instance B : saisir le code → « Rejoindre ». Les deux basculent sur l'écran
+   de match.
+4. Jouer des deux côtés : chaque geste d'un joueur apparaît chez l'autre au
+   snapshot suivant.
+5. Vérifier que la main adverse n'est **jamais** visible (seul son nombre de
+   cartes l'est).
+6. Les deux prêts → l'exécution démarre simultanément des deux côtés.
+7. Le jugement affiche le même score des deux côtés, avec VICTOIRE d'un côté et
+   DÉFAITE de l'autre.
+
+### C. Pannes réseau
+
+1. En pleine partie, fermer l'instance **invité** → l'hôte affiche
+   « … s'est déconnecté — 30 s pour revenir… ».
+2. Relancer l'invité et rejoindre avec le même code dans la fenêtre → le bandeau
+   passe à « … est de retour » et l'invité retrouve l'état courant (resync).
+3. Laisser expirer les 30 s → le bandeau affiche « Partie interrompue ».
+4. Fermer l'instance **hôte** → l'invité affiche « Partie interrompue »
+   (déconnexion hôte terminale, conforme au Plan 3-bis).
+```
+
+- [ ] **Step 4: Dérouler la checklist**
+
+Exécuter les sections A, B et C ci-dessus. Toute case qui ne passe pas est un défaut à corriger avant de clore le ticket — ne pas cocher une étape non exécutée.
+
+- [ ] **Step 5: Vérifier les contraintes de frontière**
+
+```bash
+grep -rn "extends Node\|get_tree\|\.tscn" core/
+grep -rln "GameCore\|NetSession\|Protocol\.\|Reconciler\|Transport" presentation/
+```
+
+Expected : la première commande ne renvoie **rien** ; la seconde ne renvoie que `presentation/match_session.gd`. Les références au vocabulaire pur (`Intents.*`, `Stats.KEYS`, `GameState.Phase`, `CardRes`…) dans les presenters et les écrans sont normales et attendues.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add presentation/scenes/match.gd docs/MANUAL-E2E.md
+git commit -m "feat(presentation): bandeaux de panne, retour au lobby, checklist E2E manuelle"
+```
+
+---
+
+## Récapitulatif des tests
+
+| Fichier | Tests | Couvre |
+|---|---|---|
+| `tests/test_game_content.gd` | 2 | Chargement du contenu de production, échec propre |
+| `tests/test_net_session.gd` (étendu) | +3 | `events_produced` hôte / invité / liste vide |
+| `tests/test_match_session.gd` | 7 | Mode local complet, `submit`, signaux, `leave` |
+| `tests/test_view_signature.gd` | 5 | Stabilité au minuteur, sensibilité au contenu |
+| `tests/test_planning_presenter.gd` | 11 | Catalogues, bornes, main, plat, Intentions |
+| `tests/test_card_playability_equivalence.gd` | 7 | Presenter ≡ `CardResolver.is_playable` |
+| `tests/test_execution_presenter.gd` | 2 | Progression, non-divulgation de la main adverse |
+| `tests/test_judgment_presenter.gd` | 5 | Verdict et scores |
+
+**Total attendu en fin de plan : 171 tests Godot** (129 au départ + 42), plus les 9 tests Node du relais, inchangés.

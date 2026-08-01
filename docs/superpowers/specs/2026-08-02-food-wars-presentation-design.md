@@ -41,14 +41,22 @@ rendu, ni le réseau* — se traduit ici en trois règles mécaniquement vérifi
 1. **`core/` n'est pas modifié.** Aucun `Node`, aucun `get_tree()`, aucun
    `preload` de scène n'y apparaît. Le plan en fait un critère : un `grep` sur
    `core/` doit rester muet sur `extends Node`, `get_tree`, `.tscn`.
-2. **Aucun écran n'importe `GameCore`, `GameState`, `Protocol`, `Reconciler` ni
-   un transport.** Les `.tscn` et les presenters ne parlent qu'à `MatchSession`
-   et à un `ContentDB` en lecture seule. `presentation/match_session.gd` est le
-   **seul** fichier de `presentation/` autorisé à connaître ces types — c'est sa
-   raison d'être : quelqu'un doit appeler `GameCore.start_match()` avec la seed
-   du relais, comme le fait `scripts/net_smoke.gd`. Toute la frontière tient donc
-   dans un fichier, et le plan en fait un critère : `grep` de `GameCore` dans
-   `presentation/` ne doit remonter que `match_session.gd`.
+2. **Aucun écran ne touche le moteur ni le transport** — `GameCore`, une instance
+   de `GameState`, `NetSession`, `Protocol`, `Reconciler`, un transport. Les
+   écrans et les presenters ne parlent qu'à `MatchSession` et à un `ContentDB` en
+   lecture seule. `presentation/match_session.gd` est le **seul** fichier de
+   `presentation/` autorisé à connaître ces types — c'est sa raison d'être :
+   quelqu'un doit appeler `GameCore.start_match()` avec la seed du relais, comme
+   le fait `scripts/net_smoke.gd`. Toute la frontière tient donc dans un fichier,
+   et le plan en fait un critère : `grep -rln "GameCore\|NetSession\|Protocol\.\|Reconciler\|Transport" presentation/`
+   ne doit remonter que `match_session.gd`.
+
+   Le **vocabulaire pur** reste en revanche partagé : `Intents.*`, `Stats.KEYS`,
+   l'énumération `GameState.Phase`, `ContentDB` et les Resources sont utilisables
+   partout dans `presentation/`. Ce sont des constantes et des types de données
+   sans comportement — `view["phase"]` transporte déjà un `int` de
+   `GameState.Phase`. Les recopier dans la présentation pour « respecter » la
+   frontière ne ferait que créer une source de dérive.
 3. **Un seul canal dans chaque sens.**
 
 ```
@@ -200,9 +208,9 @@ presentation/
 ├─ scenes/
 │  ├─ lobby.tscn  · lobby.gd        # Local · Créer (affiche le code) · Rejoindre <code>
 │  ├─ match.tscn  · match.gd        # coquille : minuteur, bandeau d'état, aiguillage par phase
-│  ├─ planning.tscn  · planning.gd
-│  ├─ execution.tscn · execution.gd
-│  └─ judgment.tscn  · judgment.gd
+│  ├─ planning_screen.gd            # Control, instancié par la coquille
+│  ├─ execution_screen.gd
+│  └─ judgment_screen.gd
 └─ view_models/                     # RefCounted purs, aucun Node, testés sous GUT
    ├─ view_signature.gd
    ├─ planning_presenter.gd
@@ -217,6 +225,14 @@ presentation/
 — pas de rechargement de scène, minuteur et bandeau restent en place. La
 transition `FINISHED` affiche un retour au lobby (`leave()` puis changement de
 scène).
+
+**Seuls deux `.tscn` existent**, et ils ne contiennent qu'un nœud racine portant
+son script : `lobby.tscn` (cible de `run/main_scene`) et `match.tscn` (cible de
+l'unique `change_scene_to_file`). Les trois écrans de phase sont des `Control`
+construits **en GDScript** et instanciés par la coquille. En grey-box, une
+hiérarchie de `Control` écrite en code est plus lisible, plus diffable et plus
+sûre à modifier qu'un `.tscn` édité à la main ; et il n'y a ni asset ni mise en
+page fine à placer visuellement.
 
 L'architecture §6 prévoyait aussi `ui/` et `input/`. En grey-box ces deux dossiers
 n'ont rien à contenir : les `Control` natifs *sont* l'UI, et la saisie se limite à
@@ -238,11 +254,21 @@ de règle** : ni nom de champ de la vue, ni chaîne de type d'intent.
 | `chosen_ingredients(db, view)` | `[{index, id, name, cost}]` |
 | `action_catalog(db, view)` | `[{id, name, addable}]` |
 | `timeline_rows(db, view)` | `[{index, id, name}]` |
-| `hand_rows(db, view, local_id)` | `[{card_id, name, playable, reason}]` — voir §7 |
+| `hand_rows(db, view)` | `[{card_id, name, playable, reason}]` — voir §7 |
 | `budget_text(view)` | `"Budget : 4 / 10"` |
 | `dish_rows(view)` | Les stats du plat courant (`you.dish`) |
-| `can_ready(view)` | Contraintes minimales d'un plat soumis |
-| `add_ingredient(id)` … `set_ready(b)` | Constructeurs de dicts d'Intention |
+| `ready_button_text(view)` | `"Je suis prêt"` / `"Annuler prêt"` selon `you.ready` |
+| `add_ingredient(id)` … `toggle_ready(view)` | Constructeurs de dicts d'Intention |
+
+Les bornes (`ingredients_max`, `timeline_max`, budget) ne sont **pas** dans la vue
+— `get_view` ne renvoie que `phase`, `phase_time_left`, `result`, `you`,
+`opponents`. Le presenter les lit dans `db.match_config`, que le client a déjà
+chargé : aucune modification de `core/` n'est nécessaire.
+
+Il n'y a **pas** de `can_ready()` : le cœur n'impose aucun minimum d'ingrédients
+ou d'actions pour se déclarer prêt (`GameCore` accepte `SET_READY` sans condition).
+La présentation n'a pas à inventer une règle que le cœur n'applique pas ; le bouton
+bascule simplement l'état.
 
 ### `ExecutionPresenter`
 
@@ -277,8 +303,10 @@ C'est de la **duplication de règle** dans la présentation, et elle ne doit pas
 dériver en silence. Le plan impose donc un **test d'équivalence** GUT : sur un jeu
 de scénarios (carte globale en planning / en jugement, carte contextuelle avec
 action liée en cours, avec une autre action en cours, hors exécution),
-`PlanningPresenter.card_playable(db, view, local_id, card)` doit rendre le même
-verdict que `CardResolver.is_playable(state, local_id, card)` sur le **même état**.
+`PlanningPresenter.card_playable(view, card)` doit rendre le même verdict que
+`CardResolver.is_playable(state, local_id, card)` sur le **même état**. Le
+presenter n'a besoin ni de `db` ni de `local_id` : la vue est déjà relative à son
+lecteur (`you` / `opponents`), ce qui suffit à désigner la cible.
 Si la règle change dans `core/`, c'est la suite de tests qui le signale.
 
 ---
@@ -301,14 +329,21 @@ le corriger demanderait d'adresser les événements par destinataire dans
 | Jouabilité des cartes | Équivalence presenter ↔ `CardResolver.is_playable` | GUT headless |
 | `NetSession.events_produced` | L'hôte et l'invité reçoivent le même flux d'événements | GUT headless |
 | `GameContent.load_db()` | Charge `content/compiled/content.json`, échoue proprement si absent | GUT headless |
-| `MatchSession`, `.tscn` | Aiguillage, changement de scène, bandeaux de panne | manuel (`docs/MANUAL-E2E.md`) |
+| `MatchSession` | Match local complet planning → FINISHED, `_process` pompé à la main | GUT headless |
+| `.tscn` | Câblage, changement de scène, bandeaux de panne, chemin relais réel | manuel (`docs/MANUAL-E2E.md`) |
 
 **Les vues de test sont construites via `GameCore.get_view()` sur un état réel**,
 jamais écrites à la main : un dict inventé validerait une vue imaginaire.
 
-`MatchSession` étant un autoload `Node`, il n'est pas couvert par GUT. C'est
-acceptable **à condition** qu'il ne contienne que de l'aiguillage : toute logique
-qui y apparaîtrait doit descendre dans un presenter.
+`MatchSession` est un `Node`, mais il **reste testable en headless** : un test
+l'instancie directement (`preload(...).new()`), lui injecte un `ContentDB` de
+fixture, appelle `start_local()` et pompe `_process(delta)` à la main jusqu'à
+`FINISHED`. Aucun arbre de scène n'est nécessaire. Seul le câblage des `.tscn` et
+le chemin relais réel restent manuels.
+
+Conséquence de nommage : le script **ne porte pas** de `class_name MatchSession` —
+Godot 4 refuse qu'une classe globale porte le nom d'un autoload. L'autoload
+s'appelle `MatchSession`, le script est référencé par chemin dans les tests.
 
 ---
 
@@ -316,8 +351,8 @@ qui y apparaîtrait doit descendre dans un presenter.
 
 | Ticket | Contenu |
 |---|---|
-| **food-wars-021** | `GameContent.load_db()`, `NetSession.events_produced`, `MatchSession` (autoload, mode local + créer/rejoindre), `lobby.tscn` |
-| **food-wars-022** | `match.tscn` (coquille + aiguillage), `planning.tscn`, `PlanningPresenter`, `ViewSignature` |
+| **food-wars-021** | `GameContent.load_db()`, `NetSession.events_produced`, `MatchSession` (autoload, mode local + créer/rejoindre), `lobby.tscn`, `match.tscn` (coquille : phase, minuteur, emplacement d'écran) |
+| **food-wars-022** | `ViewSignature`, `PlanningPresenter`, `planning.tscn` branché dans la coquille |
 | **food-wars-023** | `execution.tscn`, `judgment.tscn`, `ExecutionPresenter`, `JudgmentPresenter`, test d'équivalence de jouabilité |
 | **food-wars-024** | Bandeau pause / reprise / abandon, retour au lobby, passe complète de bout en bout, `docs/MANUAL-E2E.md` mis à jour |
 
