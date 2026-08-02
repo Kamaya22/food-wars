@@ -55,11 +55,18 @@ func _on_view_updated(view: Dictionary) -> void:
     if _screen != null and _screen.has_method("refresh"):
         _screen.refresh(view)
 
-# Complété à la tâche 8 par les écrans d'exécution et de jugement.
+# FINISHED réutilise l'écran de jugement : le verdict reste lisible après la fin du
+# minuteur, et c'est là que vit le bouton « Retour au menu ».
 func _screen_for(phase: int) -> Control:
-    if phase == GameState.Phase.PLANNING:
-        return PlanningScreen.new()
-    return null
+    match phase:
+        GameState.Phase.PLANNING:
+            return PlanningScreen.new()
+        GameState.Phase.EXECUTION:
+            return ExecutionScreen.new()
+        GameState.Phase.JUDGMENT, GameState.Phase.FINISHED:
+            return JudgmentScreen.new()
+        _:
+            return null
 
 func _swap_screen(screen: Control) -> void:
     if _screen != null:
