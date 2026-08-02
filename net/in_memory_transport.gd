@@ -31,6 +31,18 @@ func drop() -> void:
         other._peers.erase(local_id)
     _peers.clear()
 
+# `pair()` construit un cycle de références FORT : a._peers[guest] = b et
+# b._peers[host] = a. Le comptage de références de Godot ne sait pas le défaire,
+# donc sans fermeture explicite chaque partie locale fuit ses deux transports et
+# les deux NetSession qui les tiennent (« ObjectDB instances leaked at exit »).
+# Contrairement à `drop()`, close() ne prévient personne : ce n'est pas une
+# déconnexion à porter à la connaissance du jeu, c'est la fin de la partie.
+func close() -> void:
+    for pid in _peers.keys():
+        var other: InMemoryTransport = _peers[pid]
+        other._peers.erase(local_id)
+    _peers.clear()
+
 # Helpers de test : simulent une suspension/reprise de pair (fenêtre de reconnexion).
 func emit_suspended(peer_id: String) -> void:
     peer_suspended.emit(peer_id)

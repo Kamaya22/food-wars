@@ -34,9 +34,24 @@ func _open(url: String) -> void:
     _ready = false
 
 func send(_peer_id: String, msg: Dictionary) -> void:
-    if _peer == null:
+    # Le socket doit être OUVERT, pas seulement exister : `send_text()` sur un peer
+    # en cours de connexion ou déjà fermé fait crier le moteur à chaque appel. Cas
+    # atteignable en jeu — l'hôte continue de ticker et de diffuser pendant la
+    # frame où le socket vient de tomber, avant que `poll()` ne l'ait constaté.
+    if _peer == null or _peer.get_ready_state() != WebSocketPeer.STATE_OPEN:
         return
     _peer.send_text(Protocol.serialize(msg))
+
+# Fermeture explicite, plutôt que de s'en remettre à la destruction du
+# WebSocketPeer quand sa dernière référence tombe : le moment où cela se produit
+# n'appartient pas à l'appelant.
+func close() -> void:
+    if _peer == null:
+        return
+    _peer.close()
+    _peer = null
+    _control_sent = false
+    _ready = false
 
 func poll(_delta: float) -> void:
     if _peer == null:

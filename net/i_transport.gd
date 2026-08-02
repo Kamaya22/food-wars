@@ -15,3 +15,9 @@ func send(_peer_id: String, _msg: Dictionary) -> void:
 # à chaque frame via NetSession.poll(delta).
 func poll(_delta: float) -> void:
     pass
+
+# Relâche les ressources du transport. No-op par défaut : `MatchSession.leave()`
+# ferme son transport sans savoir lequel c'est. Doit être idempotent, et laisser
+# le transport inerte plutôt qu'invalide — `send()` et `poll()` restent appelables.
+func close() -> void:
+    pass

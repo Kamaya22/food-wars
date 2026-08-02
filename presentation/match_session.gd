@@ -61,6 +61,11 @@ func submit(intent: Dictionary) -> void:
         _session.send_intent(intent)
 
 func leave() -> void:
+    # Fermer AVANT de relâcher : InMemoryTransport.pair() construit un cycle de
+    # références fort que le comptage de références ne défait pas, et le socket du
+    # WebSocketTransport ne doit pas attendre le ramasse-miettes pour tomber.
+    if _transport != null:
+        _transport.close()
     _session = null
     _dummy = null
     _transport = null
@@ -93,7 +98,10 @@ func join_room(code: String, url: String = DEFAULT_RELAY_URL) -> void:
     _open_socket(url, code, false)
 
 func _open_socket(url: String, code: String, create: bool) -> void:
-    _time_scale = 1.0
+    # Table rase : sans cela, la NetSession de la partie précédente continuerait de
+    # ticker sur un socket périmé pendant que le nouveau transport est sondé. Le cas
+    # est devenu atteignable avec le retour au lobby (food-wars-023 / 024).
+    leave()
     var t := WebSocketTransport.new()
     _transport = t
     t.room_created.connect(func(c: String): room_created.emit(c))

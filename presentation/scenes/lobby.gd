@@ -17,10 +17,17 @@ func _ready() -> void:
 
 func _build() -> void:
     set_anchors_preset(Control.PRESET_FULL_RECT)
+    # Un CenterContainer plutôt que PRESET_CENTER sur le bloc : le preset fige des
+    # offsets à partir de la taille COURANTE, qui est encore nulle au moment du
+    # _build(). Le bloc posait donc son coin supérieur gauche au centre au lieu d'y
+    # poser son centre — décalé d'une demi-taille. Le conteneur, lui, recalcule à
+    # chaque passe de mise en page, quand les enfants ont enfin une taille.
+    var center := CenterContainer.new()
+    center.set_anchors_preset(Control.PRESET_FULL_RECT)
+    add_child(center)
     var box := VBoxContainer.new()
-    box.set_anchors_preset(Control.PRESET_CENTER)
     box.custom_minimum_size = Vector2(420, 0)
-    add_child(box)
+    center.add_child(box)
 
     var title := Label.new()
     title.text = "FOOD WARS"

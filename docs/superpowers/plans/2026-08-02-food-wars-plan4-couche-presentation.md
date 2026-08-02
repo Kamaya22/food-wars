@@ -1876,7 +1876,7 @@ static func _opponent_dish(view: Dictionary) -> Dictionary:
 
 Run : `godot --headless --import` puis
 `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 281 tests.
+Expected : « All tests passed! », 305 tests.
 
 - [ ] **Step 8: Commit**
 
@@ -2108,7 +2108,7 @@ func _screen_for(phase: int) -> Control:
 - [ ] **Step 4: Importer et vérifier que la suite reste verte**
 
 Run : `godot --headless --import` puis `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 281 tests.
+Expected : « All tests passed! », 305 tests.
 
 - [ ] **Step 5: Vérification manuelle**
 
@@ -2155,8 +2155,12 @@ git commit -m "feat(presentation): écrans d'exécution et de jugement"
 Ticket `food-wars-024` : la partie est jouable de bout en bout, y compris quand le réseau lâche.
 
 **Files:**
-- Modify: `presentation/scenes/match.gd` (bandeau + bouton de retour)
+- Modify: `presentation/scenes/match.gd` (bandeau, écran de fin, bouton de retour)
+- Modify: `presentation/scenes/lobby.gd` (centrage du bloc — relevé de revue de 021)
+- Modify: `presentation/match_session.gd` (table rase à l'ouverture d'un socket, fermeture du transport — relevés de revue de 021)
+- Modify: `net/i_transport.gd`, `net/in_memory_transport.gd`, `net/websocket_transport.gd` (`close()`, envoi refusé sur socket non ouvert)
 - Modify: `docs/MANUAL-E2E.md`
+- Create: `tests/test_end_to_end_match.gd` (fichier de VÉRIFICATION, à inscrire dans `VERIFICATION_TEST_FILES`)
 
 **Interfaces:**
 - Consumes: signaux `session_paused` / `session_resumed` / `session_ended` de `MatchSession` (T3). **Pas** `events_received` : il est consommé par les écrans de planning (T6) et d'exécution (T8).
@@ -2207,40 +2211,62 @@ func _on_quit_pressed() -> void:
     get_tree().change_scene_to_file(LOBBY_SCENE)
 ```
 
+**Un bandeau ne suffit pas au critère 3 du ticket**, qui demande un *écran de fin
+explicite*. `MatchSession._process()` continue d'émettre `view_updated` après la fin
+de session : un bandeau seul flotterait au-dessus d'un écran de phase encore vivant,
+et serait remplacé à la frame suivante. `_on_session_ended` pose donc un état, pas
+un message — `_ended = true`, que `_on_view_updated` teste en tête pour rendre la
+main —, et échange le contenu du `_slot` contre un écran de fin qui nomme la cause
+en clair (`host_disconnected` → « L'hôte a quitté la partie. », `peer_lost` →
+« L'adversaire ne s'est pas reconnecté dans la fenêtre de 30 s. ») et porte un
+bouton « Retour au menu ». Le bandeau garde la raison brute : c'est un diagnostic.
+
+L'écran de fin ne répète pas son propre titre : l'en-tête de la coquille affiche déjà
+« PARTIE INTERROMPUE ». Observé au rendu, la version avec titre empilait trois fois
+la même phrase.
+
 - [ ] **Step 2: Vérifier que la suite reste verte**
 
 Run : `godot --headless --import` puis `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 281 tests.
+Expected : « All tests passed! », 305 tests.
 
 - [ ] **Step 3: Étendre la checklist manuelle**
 
 Ajouter à la fin de `docs/MANUAL-E2E.md` une section :
+
+Ce qui est couvert automatiquement par `tests/test_end_to_end_match.gd` — le
+**câblage** — n'a pas à y figurer. Ce qui reste est ce qu'aucun test headless ne
+voit : **le rendu**.
 
 ```markdown
 ## Couche de présentation (Plan 4)
 
 ### A. Partie locale (aucun relais requis)
 
-1. `godot` → le lobby s'affiche, champ relais pré-rempli `ws://localhost:8080`.
-2. « Partie locale » → écran de planning, budget 10.
-3. Composer un plat : ingrédients (les trop chers sont grisés), 2-3 actions,
-   puis « Je suis prêt ».
+1. `godot` → le lobby s'affiche, **bloc centré** dans la fenêtre, champ relais
+   pré-rempli `ws://localhost:8080`.
+2. « Partie locale » → écran de planning, budget 10, les cinq colonnes occupent
+   la fenêtre.
+3. Composer un plat : ingrédients (les trop chers sont **grisés** et ne réagissent
+   pas au double-clic), 2-3 actions, puis « Je suis prêt ».
 4. Exécution : la timeline se coche (`✔` / `▶` / `…`), la ligne adversaire
    affiche son avancement et son **nombre** de cartes, jamais leur identité.
 5. Exécution : la liste « Événements » reçoit au moins une ligne `⚡ …` (tirage
    aléatoire — relancer si besoin, mais vide sur trois parties = câblage cassé).
 6. Une Intention refusée par le cœur affiche « Action refusée : … » sous le budget,
    à l'écran de planning.
-7. Jugement : VICTOIRE / DÉFAITE / ÉGALITÉ + les deux scores.
-8. Jugement : « Les deux plats » liste les six statistiques avec les deux valeurs,
+7. Survoler une carte grisée de « Ma main » : l'**infobulle** donne le motif. Seul
+   point de la checklist qui exige un survol.
+8. Jugement : VICTOIRE / DÉFAITE / ÉGALITÉ + les deux scores.
+9. Jugement : « Les deux plats » liste les six statistiques avec les deux valeurs,
    et « Détail du score » une ligne par critère avec son poids ; la somme des points
    « moi » retombe sur le score affiché.
-9. « Retour au menu » (écran de jugement) → lobby, et une nouvelle partie démarre
-   propre. Distinct de « Quitter la partie » (coquille), qui abandonne en cours.
+10. « Retour au menu » (écran de jugement) → lobby, et une nouvelle partie démarre
+    propre. Distinct de « Quitter la partie » (coquille), qui abandonne en cours.
 
 ### B. Partie en réseau réel (deux instances + relais)
 
-1. `node relay/server.js` dans un terminal.
+1. `cd relay && npm start` dans un terminal.
 2. Instance A : « Créer une room » → un code s'affiche dans le lobby.
 3. Instance B : saisir le code → « Rejoindre ». Les deux basculent sur l'écran
    de match.
@@ -2255,12 +2281,15 @@ Ajouter à la fin de `docs/MANUAL-E2E.md` une section :
 ### C. Pannes réseau
 
 1. En pleine partie, fermer l'instance **invité** → l'hôte affiche
-   « … s'est déconnecté — 30 s pour revenir… ».
+   « guest s'est déconnecté — 30 s pour revenir… » et **garde l'écran de la phase**.
 2. Relancer l'invité et rejoindre avec le même code dans la fenêtre → le bandeau
-   passe à « … est de retour » et l'invité retrouve l'état courant (resync).
-3. Laisser expirer les 30 s → le bandeau affiche « Partie interrompue ».
-4. Fermer l'instance **hôte** → l'invité affiche « Partie interrompue »
-   (déconnexion hôte terminale, conforme au Plan 3-bis).
+   passe à « guest est de retour. » et l'invité retrouve l'état courant (resync).
+3. Laisser expirer les 30 s → bascule sur l'**écran de fin** : « PARTIE INTERROMPUE »,
+   cause en clair, bouton « Retour au menu ». L'écran de phase a disparu.
+4. Fermer l'instance **hôte** → l'invité bascule sur le même écran de fin, cause
+   « L'hôte a quitté la partie. » (terminale, conforme au Plan 3-bis).
+5. Depuis cet écran de fin, « Retour au menu » puis créer/rejoindre une **seconde**
+   room fonctionne — chemin qui laissait auparavant une session périmée tourner.
 ```
 
 - [ ] **Step 4: Dérouler la checklist**
@@ -2300,11 +2329,11 @@ git commit -m "feat(presentation): bandeaux de panne, retour au lobby, checklist
 
 Soit **52 tests neufs**, répartis par tâche : T1 +2 · T2 +3 · T3 +7 · T4 +0 · T5 +17 ·
 T6 +0 · T7 +23 · T8 +0 · T9 +0. Cumuls attendus à la fin de chaque tâche :
-**231 · 234 · 241 · 241 · 258 · 258 · 281 · 281 · 281**.
+**255 · 258 · 265 · 265 · 282 · 282 · 305 · 305 · 305**.
 
-**Total attendu en fin de plan : 281 tests Godot** (229 au départ + 52), plus les 9 tests Node du relais, inchangés.
+**Total attendu en fin de plan : 305 tests Godot** (253 au départ + 52), plus les 9 tests Node du relais, inchangés.
 
-Le point de départ est 229 et non 129 : les vérifications IVVQ ont ajouté cinq fichiers
+Le point de départ est 253 et non 129 : les vérifications IVVQ ont ajouté six fichiers
 que **le plan ne produit pas**, et dont l'effectif entre donc dans le point de départ et
 jamais dans les deltas —
 
@@ -2321,21 +2350,32 @@ jamais dans les deltas —
   `events_received`, aiguillage des quatre phases par la coquille ;
 - `tests/test_judgment_screen.gd` (**15 tests**, ticket 023) : moitié ÉCRAN des critères 3,
   4 et 5 de 023 — les deux plats affichés, le détail par critère qui somme au score
-  affiché, le bouton « Retour au menu » et la partie qu'on relance derrière.
+  affiché, le bouton « Retour au menu » et la partie qu'on relance derrière ;
+- `tests/test_end_to_end_match.gd` (**24 tests**, ticket 024) : la CHAÎNE, qu'aucun des
+  précédents ne pouvait couvrir — une partie entière jouée du lobby au verdict en
+  n'actionnant que les signaux qu'émettent les vrais gestes de souris, les trames
+  `peer_left` / `peer_rejoined` / `host_left` / `room_closed` du relais suivies jusqu'au
+  texte affiché, et les quatre relevés de revue reportés sur 024 (session périmée,
+  cycle de références des transports, frontière de `presentation/`, fermeture de socket).
 
-Les deux derniers existent parce que T8 est déclarée « sans test » et que sa
-**vérification manuelle** (étape 5, points 6 à 9) était le SEUL contrôle de quatre des cinq
-critères de 023 — un presenter juste dont personne n'affiche le résultat laisse le critère
-non satisfait, suite verte et cases cochées. Le seul point qui reste hors de portée
-headless est le `change_scene_to_file` du retour au menu : il remplacerait la scène
-courante du run de tests. Ce qui l'entoure est couvert (bouton branché, scène cible
-instanciable, session remise à zéro, partie neuve relancée).
+Les trois derniers existent parce que T8 et T9 sont déclarées « sans test » et que leur
+**vérification manuelle** était le SEUL contrôle de plusieurs critères — un presenter juste
+dont personne n'affiche le résultat laisse le critère non satisfait, suite verte et cases
+cochées.
+
+La réserve de T8 sur le `change_scene_to_file` du retour au menu **était fausse**, et le
+dépôt le prouvait déjà : `tests/test_lobby_scene.gd` l'exerce pour de bon (appel réel, deux
+`await get_tree().process_frame`, contrôle de `current_scene.scene_file_path`, démontage en
+`after_each`). La même recette couvre désormais le bouton de l'écran de jugement et celui de
+l'écran de fin. Ce qui reste hors de portée headless est le **rendu** seul — grisé,
+infobulles, dimensionnement, geste physique du double-clic —, et c'est ce que couvre la
+checklist de `docs/MANUAL-E2E.md`.
 
 Ces tests doivent rester verts pendant toute l'exécution du plan — sauf ceux qui décrivent
 l'absence de `events_produced`, que la tâche T2 rend caducs et doit mettre à jour en même
 temps qu'elle ajoute le signal.
 
-> Le chiffre 229 est lui-même sous garde :
+> Le chiffre 253 est lui-même sous garde :
 > `test_les_deltas_par_tache_somment_aux_cumuls_annonces` le recalcule à partir de
 > `REFERENCE_TESTS` (129, figé) plus les tests de **tous** les fichiers listés dans
 > `VERIFICATION_TEST_FILES`, comptés à l'exécution, et exige que le plan annonce la même
