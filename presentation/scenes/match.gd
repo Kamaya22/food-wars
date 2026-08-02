@@ -55,8 +55,10 @@ func _on_view_updated(view: Dictionary) -> void:
     if _screen != null and _screen.has_method("refresh"):
         _screen.refresh(view)
 
-# Remplacé aux tâches 6 et 8 par les vrais écrans. Pour l'instant : rien.
-func _screen_for(_phase: int) -> Control:
+# Complété à la tâche 8 par les écrans d'exécution et de jugement.
+func _screen_for(phase: int) -> Control:
+    if phase == GameState.Phase.PLANNING:
+        return PlanningScreen.new()
     return null
 
 func _swap_screen(screen: Control) -> void:
