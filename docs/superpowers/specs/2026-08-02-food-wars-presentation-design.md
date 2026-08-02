@@ -127,8 +127,9 @@ tourne au delta réel, une partie dure ~9 minutes in-game.
 l'écran et perdrait la sélection en cours. La réponse est un helper **pur** :
 
 ```gdscript
-ViewSignature.of(view) -> String   # ignore phase_time_left ; couvre phase,
-                                   # ingrédients, timeline, main, ready, exec_index, result
+ViewSignature.of(view) -> String   # ignore phase_time_left ; couvre phase, budget,
+                                   # ingrédients, timeline, main, ready, exec_index,
+                                   # dish, result — et côté adverse dish et hand_count
 ```
 
 Chaque écran garde la dernière signature et ne redessine ses listes que si elle a

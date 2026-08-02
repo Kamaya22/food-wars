@@ -911,7 +911,7 @@ static func of(view: Dictionary) -> String:
 
 Run : `godot --headless --import` puis
 `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gtest=res://tests/test_view_signature.gd -gexit`
-Expected : PASS (5 tests).
+Expected : PASS (6 tests).
 
 - [ ] **Step 5: Écrire les tests du `PlanningPresenter`**
 
@@ -1250,15 +1250,6 @@ func _build() -> void:
     _rejection = Label.new()
     root.add_child(_rejection)
 
-func _ready() -> void:
-    MatchSession.events_received.connect(_on_events_received)
-
-func _on_events_received(events: Array) -> void:
-    for e in events:
-        if String(e.get("type", "")) == "intent_rejected":
-            _rejection.text = "Action refusée : %s" % String(e.get("reason", ""))
-            return
-
     var columns := HBoxContainer.new()
     columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
     root.add_child(columns)
@@ -1281,6 +1272,15 @@ func _on_events_received(events: Array) -> void:
     _ready_btn.text = "Je suis prêt"
     _ready_btn.pressed.connect(_on_ready_pressed)
     root.add_child(_ready_btn)
+
+func _ready() -> void:
+    MatchSession.events_received.connect(_on_events_received)
+
+func _on_events_received(events: Array) -> void:
+    for e in events:
+        if String(e.get("type", "")) == "intent_rejected":
+            _rejection.text = "Action refusée : %s" % String(e.get("reason", ""))
+            return
 
 func _titled_list(parent: Control, title: String) -> ItemList:
     var col := VBoxContainer.new()
@@ -1549,6 +1549,12 @@ func before_all():
 
 func _judged(winner: String) -> Dictionary:
     var state := GameCore.start_match(_db, _db.match_config, 13, ["p0", "p1"])
+    # Deux plats NON NULS, et différents l'un de l'autre. Sans ingrédients toutes
+    # les stats valent 0 : le test de somme du détail par critère passerait quelle
+    # que soit la pondération lue (0 × n'importe quoi = 0), et la comparaison des
+    # deux plats ne prouverait pas qu'on lit bien les deux.
+    state.players["p0"].ingredients = ["boeuf", "tomate"]   # umami 8, gras 3, acide 4
+    state.players["p1"].ingredients = ["sucre"]             # sucre 6, umami 0, gras 0
     state.phase = GameState.Phase.JUDGMENT
     state.result = {"scores": {"p0": 12.0, "p1": 7.0}, "winner": winner}
     return GameCore.get_view(_db, state, "p0")
@@ -1579,6 +1585,14 @@ func test_dish_comparison_revele_les_deux_plats():
     for r in rows:
         assert_true(r.has("mine") and r.has("theirs"),
             "les deux plats sont révélés, pas seulement le mien")
+    var by_stat: Dictionary = {}
+    for r in rows:
+        by_stat[String(r["stat"])] = r
+    # Deux plats distincts : la colonne « adversaire » vient bien de opponents[].dish
+    # et n'est pas une copie du mien.
+    assert_eq(int(by_stat["umami"]["mine"]), 8, "bœuf 5 + tomate 3")
+    assert_eq(int(by_stat["umami"]["theirs"]), 0, "le sucre n'apporte pas d'umami")
+    assert_eq(int(by_stat["sucre"]["theirs"]), 6, "le plat adverse est bien lu")
 
 func test_score_breakdown_redonne_le_score_du_coeur():
     # Le garde-fou de la duplication : la somme des points par critère doit égaler
@@ -1591,6 +1605,7 @@ func test_score_breakdown_redonne_le_score_du_coeur():
     for r in rows:
         total += float(r["mine_points"])
     var mine: Dictionary = (view["you"] as Dictionary)["dish"]
+    assert_gt(total, 0.0, "plat non nul : sans ça la somme serait vraie trivialement")
     assert_almost_eq(total, JudgmentEngine.score_dish(mine, _db.criteria.values()), 0.001,
         "le détail par critère doit sommer au score du cœur")
 

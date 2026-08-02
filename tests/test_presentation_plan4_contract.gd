@@ -244,3 +244,292 @@ func test_le_contenu_de_production_lu_par_game_content_est_generable():
     var res := ContentLoader.load_from_json_file(COMPILED_CONTENT_PATH)
     assert_true(res.ok, "GameContent.load_db lira ce fichier ; erreurs : %s" % str(res.errors))
     assert_not_null(res.db.match_config, "le contenu compilé porte un match_config")
+
+# =============================================================================
+# Revérification (2026-08-02) — garde-fous des deux blocages levés en revue.
+#
+# La revue avait bloqué le ticket sur deux points, corrigés depuis dans les deux
+# documents. Les sections ci-dessous les figent : sans elles, la correction est
+# une phrase dans un document, que rien n'empêche de repartir à la dérive.
+# =============================================================================
+
+# --- Blocage 1 : plus aucun .tscn fantôme dans l'un ou l'autre document ---
+
+const ALLOWED_SCENES := ["lobby.tscn", "match.tscn"]
+const PHANTOM_SCENES := ["planning.tscn", "execution.tscn", "judgment.tscn"]
+
+func _scene_names(text: String) -> Array:
+    var re := RegEx.new()
+    re.compile("([A-Za-z_][A-Za-z0-9_]*)\\.tscn")
+    var out: Array = []
+    for m in re.search_all(text):
+        var name: String = m.get_string(1) + ".tscn"
+        if not out.has(name):
+            out.append(name)
+    return out
+
+func test_blocage1_les_deux_documents_ne_nomment_que_lobby_et_match_tscn():
+    # §5 de la spec tranche : « seuls deux .tscn existent ». Tout autre nom de
+    # scène apparaissant dans la spec ou le plan est une contradiction — c'est
+    # exactement ce qui avait bloqué la revue (§10 assignait trois .tscn de plus).
+    for doc in [["spec", _spec], ["plan", _plan]]:
+        for name in _scene_names(String(doc[1])):
+            assert_true(ALLOWED_SCENES.has(name) or PHANTOM_SCENES.has(name),
+                "%s : nom de scène inattendu %s" % [doc[0], name])
+
+func test_blocage1_les_scenes_fantomes_ne_sont_citees_que_pour_etre_niees():
+    # `planning.tscn` & co. n'ont le droit d'apparaître que dans la phrase qui
+    # affirme leur INEXISTENCE. Si l'une d'elles réapparaît dans une table de
+    # découpage, aucune négation ne la précède et ce test tombe.
+    for doc in [["spec", _spec], ["plan", _plan]]:
+        var text: String = String(doc[1])
+        for phantom in PHANTOM_SCENES:
+            var from := 0
+            while true:
+                var at := text.find(phantom, from)
+                if at < 0:
+                    break
+                var window: String = text.substr(maxi(0, at - 220), mini(220, at))
+                var denied := window.contains("n'existe") or window.to_lower().contains("aucun") \
+                    or window.contains("ni `")
+                assert_true(denied,
+                    "%s : %s est cité comme s'il existait — contexte : « ...%s »"
+                        % [doc[0], phantom, window.substr(maxi(0, window.length() - 90))])
+                from = at + phantom.length()
+
+func test_blocage1_la_spec_affirme_explicitement_l_absence_des_trois_scenes():
+    assert_true(_spec.contains("Aucun `.tscn` au-delà des deux de 021"),
+        "§10 doit affirmer qu'aucune autre scène n'est créée")
+    assert_true(_spec.contains("Seuls deux `.tscn` existent"),
+        "§5 doit rester la règle de référence")
+    var table_022 := ""
+    var table_023 := ""
+    for line in _spec.split("\n"):
+        if line.contains("**food-wars-022**"):
+            table_022 = line
+        elif line.contains("**food-wars-023**"):
+            table_023 = line
+    assert_false(table_022.contains(".tscn"), "la ligne 022 de §10 ne doit assigner aucun .tscn")
+    assert_false(table_023.contains(".tscn"), "la ligne 023 de §10 ne doit assigner aucun .tscn")
+
+# --- Blocage 2 : les cinq critères de 022/023 sont vraiment planifiés ---
+
+func _task_section(n: int) -> String:
+    var start := _plan.find("## Task %d " % n)
+    if start < 0:
+        return ""
+    var end := _plan.find("## Task %d " % (n + 1), start)
+    if end < 0:
+        end = _plan.find("## Récapitulatif des tests", start)
+    if end < 0:
+        end = _plan.length()
+    return _plan.substr(start, end - start)
+
+func test_blocage2_les_sections_de_taches_sont_decoupables():
+    for n in range(1, 10):
+        assert_gt(_task_section(n).length(), 200, "la tâche T%d doit être isolable" % n)
+
+func test_blocage2_022_intention_refusee_a_un_retour_visuel_en_t6():
+    # La revue l'avait trouvé en T9 (ticket 024) alors que le critère appartient
+    # à 022. Il doit vivre dans l'écran de planning, et nulle part ailleurs.
+    var t6 := _task_section(6)
+    assert_true(t6.contains("intent_rejected"),
+        "T6 doit capter l'événement de rejet du cœur")
+    assert_true(t6.contains("food-wars-022"),
+        "T6 doit se réclamer du critère de 022")
+    assert_true(t6.contains("events_received"),
+        "un rejet est ponctuel : il se capte par signal, pas dans refresh()")
+    assert_false(_task_section(9).contains("intent_rejected"),
+        "le rejet d'Intention n'est plus dans T9 : ce n'est pas une panne réseau")
+
+func test_blocage2_023_evenements_aleatoires_annonces_t7_puis_t8():
+    var t7 := _task_section(7)
+    var t8 := _task_section(8)
+    assert_true(t7.contains("static func event_lines(events: Array)"),
+        "T7 doit implémenter ExecutionPresenter.event_lines, pas seulement la citer")
+    assert_true(t7.contains("event_fired"), "T7 doit filtrer sur le type réel du cœur")
+    assert_true(t8.contains("ExecutionPresenter.event_lines"),
+        "T8 doit afficher les lignes d'événements à l'écran d'exécution")
+
+func test_blocage2_023_les_deux_plats_reveles_t7_puis_t8():
+    var t7 := _task_section(7)
+    assert_true(t7.contains("static func dish_comparison(view: Dictionary)"),
+        "T7 doit implémenter JudgmentPresenter.dish_comparison")
+    assert_true(_task_section(8).contains("JudgmentPresenter.dish_comparison"),
+        "T8 doit afficher la comparaison des deux plats")
+
+func test_blocage2_023_detail_du_score_par_critere_t7_puis_t8():
+    var t7 := _task_section(7)
+    assert_true(t7.contains("static func score_breakdown(db: ContentDB, view: Dictionary)"),
+        "T7 doit implémenter JudgmentPresenter.score_breakdown")
+    assert_true(t7.contains("db.criteria"), "le détail se dérive du contenu, pas de core/")
+    assert_true(_task_section(8).contains("JudgmentPresenter.score_breakdown"),
+        "T8 doit afficher le détail par critère")
+
+func test_blocage2_023_retour_au_menu_depuis_l_ecran_de_fin_en_t8():
+    var t8 := _task_section(8)
+    assert_true(t8.contains("Retour au menu"), "T8 doit poser le bouton de fin de partie")
+    assert_true(t8.contains("JudgmentScreen"), "il vit sur l'écran de jugement")
+    assert_true(t8.contains("change_scene_to_file"), "il ramène bien au lobby")
+
+func test_blocage2_la_coquille_n_ecoute_plus_les_evenements_de_jeu():
+    # Partage explicite : le bandeau de la coquille ne porte que l'état du LIEN
+    # réseau. Une règle de jeu refusée n'a pas à clignoter dans un bandeau de panne.
+    var t9 := _task_section(9)
+    assert_true(t9.contains("**Pas** `events_received`") or t9.contains("n'écoute **pas** `events_received`"),
+        "T9 doit dire explicitement que la coquille n'écoute pas events_received")
+
+# --- Le nouveau code du plan est-il cohérent avec le cœur réellement livré ? ---
+
+func _judged_view() -> Dictionary:
+    # Deux plats non nuls et différents : sur des plats à zéro, toute somme de
+    # détail par critère serait juste par accident.
+    var state := GameCore.start_match(_db, _db.match_config, 13, ["p0", "p1"])
+    state.players["p0"].ingredients = ["boeuf", "tomate"]
+    state.players["p1"].ingredients = ["sucre"]
+    state.phase = GameState.Phase.JUDGMENT
+    return GameCore.get_view(_db, state, "p0")
+
+func test_score_breakdown_tel_qu_ecrit_somme_bien_au_score_du_coeur():
+    # Réplique exacte de l'algorithme écrit en T7. S'il ne redonnait pas
+    # JudgmentEngine.score_dish, le « détail du score » mentirait au joueur.
+    var view := _judged_view()
+    var mine: Dictionary = (view["you"] as Dictionary)["dish"]
+    var ids: Array = _db.criteria.keys()
+    ids.sort()
+    assert_gt(ids.size(), 0, "le contenu définit au moins un critère")
+    var total := 0.0
+    for cid in ids:
+        var c: CriterionRes = _db.criteria[cid]
+        assert_eq(c.id, String(cid), "db.criteria est indexé par l'id du critère")
+        total += float(int(mine.get(c.id, 0))) * c.weight
+    assert_gt(total, 0.0, "plat non nul : sinon l'égalité serait triviale")
+    assert_almost_eq(total, JudgmentEngine.score_dish(mine, _db.criteria.values()), 0.001,
+        "le détail par critère doit sommer au score du cœur")
+
+func test_event_lines_filtre_la_forme_reellement_produite_par_event_scheduler():
+    var state := GameCore.start_match(_db, _db.match_config, 3, ["p0", "p1"])
+    state.phase = GameState.Phase.EXECUTION
+    state.event_timer_left = 0.1
+    var events := EventScheduler.tick(_db, state, 1.0)
+    assert_gt(events.size(), 0, "le contenu doit pouvoir déclencher un événement en exécution")
+    var fired: Dictionary = events[0]
+    assert_eq(String(fired["type"]), "event_fired",
+        "event_lines filtre sur ce type exact")
+    assert_true(fired.has("event_id"), "event_lines retombe sur event_id")
+    assert_true(fired.has("description"),
+        "event_lines affiche description : le display_name lisible de l'événement")
+    assert_ne(String(fired["description"]), "", "la description n'est pas vide")
+
+func test_dish_comparison_peut_lire_les_deux_plats_dans_la_vue():
+    var view := _judged_view()
+    var mine: Dictionary = (view["you"] as Dictionary)["dish"]
+    var opponents: Dictionary = view["opponents"]
+    var theirs: Dictionary = (opponents["p1"] as Dictionary)["dish"]
+    assert_eq(int(mine.get("umami", 0)), 8, "bœuf 5 + tomate 3")
+    assert_eq(int(theirs.get("sucre", 0)), 6, "le plat adverse est bien exposé par _public_view")
+    assert_ne(mine, theirs, "les deux plats doivent être distincts pour que la révélation ait du sens")
+    for k in Stats.KEYS:
+        assert_true(mine.has(k) and theirs.has(k),
+            "dish_comparison boucle sur Stats.KEYS : la stat '%s' doit exister des deux côtés" % k)
+
+func test_view_signature_a_raison_de_muter_stat_modifiers_plutot_que_dish():
+    # Le test ajouté en T5 mute `stat_modifiers`. C'est correct parce que
+    # PlayerState ne STOCKE pas de plat : Dish.compute le dérive.
+    var p := PlayerState.new()
+    assert_null(p.get("dish"), "PlayerState n'a pas de champ 'dish' : il est dérivé")
+    assert_true(p.get("stat_modifiers") is Dictionary,
+        "stat_modifiers est le champ que touchent cartes et événements")
+    var state := GameCore.start_match(_db, _db.match_config, 99, ["p0", "p1"])
+    var before: Dictionary = (GameCore.get_view(_db, state, "p0")["you"] as Dictionary)["dish"]
+    var you: PlayerState = state.players["p0"]
+    you.stat_modifiers[Stats.KEYS[0]] = int(you.stat_modifiers.get(Stats.KEYS[0], 0)) + 5
+    var after: Dictionary = (GameCore.get_view(_db, state, "p0")["you"] as Dictionary)["dish"]
+    assert_ne(before, after, "muter stat_modifiers change bien le plat rendu par la vue")
+    assert_eq(int(after[Stats.KEYS[0]]) - int(before[Stats.KEYS[0]]), 5,
+        "et l'écart n'est pas rogné par le clamp de Dish.compute")
+
+func test_la_signature_de_vue_du_plan_couvre_dish_et_hand_count():
+    var t5 := _task_section(5)
+    assert_true(t5.contains("you.get(\"dish\", {})"), "ViewSignature doit intégrer le plat local")
+    assert_true(t5.contains("o.get(\"dish\", {})"), "…et celui de l'adversaire")
+    assert_true(t5.contains("o.get(\"hand_count\", 0)"),
+        "…ainsi que hand_count, seule info de main que _public_view laisse passer")
+
+# --- Le récapitulatif des tests est-il d'accord avec les tâches ? ---
+
+func _declared_tests_for(marker: String) -> int:
+    var at := _plan.find(marker)
+    if at < 0:
+        return -1
+    var end := _plan.find("- [ ] **Step", at)
+    var next_file := _plan.find("Créer `tests/", at + marker.length())
+    if next_file >= 0 and (end < 0 or next_file < end):
+        end = next_file
+    if end < 0:
+        end = _plan.length()
+    var body := _plan.substr(at, end - at)
+    return body.split("func test_").size() - 1
+
+func _recap_counts() -> Dictionary:
+    var out: Dictionary = {}
+    var re := RegEx.new()
+    re.compile("\\|\\s*`(tests/[a-z_]+\\.gd)`[^|]*\\|\\s*\\+?(\\d+)\\s*\\|")
+    for m in re.search_all(_plan):
+        out[m.get_string(1)] = int(m.get_string(2))
+    return out
+
+func test_le_recapitulatif_compte_les_tests_reellement_ecrits_dans_les_taches():
+    var recap := _recap_counts()
+    assert_eq(recap.size(), 8, "le récapitulatif liste huit fichiers de test")
+    var markers := {
+        "tests/test_game_content.gd": "Créer `tests/test_game_content.gd`",
+        "tests/test_net_session.gd": "Ajouter à la fin de `tests/test_net_session.gd`",
+        "tests/test_match_session.gd": "Créer `tests/test_match_session.gd`",
+        "tests/test_view_signature.gd": "Créer `tests/test_view_signature.gd`",
+        "tests/test_planning_presenter.gd": "Créer `tests/test_planning_presenter.gd`",
+        "tests/test_card_playability_equivalence.gd": "Créer `tests/test_card_playability_equivalence.gd`",
+        "tests/test_execution_presenter.gd": "Créer `tests/test_execution_presenter.gd`",
+        "tests/test_judgment_presenter.gd": "Créer `tests/test_judgment_presenter.gd`",
+    }
+    for file in markers.keys():
+        assert_true(recap.has(file), "le récapitulatif doit citer %s" % file)
+        var written := _declared_tests_for(String(markers[file]))
+        assert_eq(written, int(recap.get(file, -1)),
+            "%s : %d tests écrits dans la tâche vs %d annoncés au récapitulatif"
+                % [file, written, recap.get(file, -1)])
+
+func test_les_deltas_par_tache_somment_aux_cumuls_annonces():
+    var re_delta := RegEx.new()
+    re_delta.compile("T(\\d) \\+(\\d+)")
+    var deltas: Array = []
+    for m in re_delta.search_all(_plan.substr(_plan.find("répartis par tâche"))):
+        deltas.append(int(m.get_string(2)))
+    assert_eq(deltas.size(), 9, "un delta par tâche")
+
+    var re_total := RegEx.new()
+    re_total.compile("Soit \\*\\*(\\d+) tests neufs\\*\\*")
+    var claimed_new := int(re_total.search(_plan).get_string(1))
+    var sum_deltas := 0
+    for d in deltas:
+        sum_deltas += int(d)
+    assert_eq(sum_deltas, claimed_new, "les deltas doivent sommer au nombre de tests neufs annoncé")
+
+    var recap_sum := 0
+    for v in _recap_counts().values():
+        recap_sum += int(v)
+    assert_eq(recap_sum, claimed_new, "le récapitulatif doit sommer au même nombre")
+
+    var re_cumul := RegEx.new()
+    re_cumul.compile("\\d+")
+    var tail := _plan.substr(_plan.find("Cumuls attendus"), 220)
+    var cumuls: Array = []
+    for m in re_cumul.search_all(tail):
+        cumuls.append(int(m.get_string(0)))
+    assert_gt(cumuls.size(), 8, "neuf cumuls attendus")
+    var running := 150   # point de départ : 129 de référence + les 21 de ce fichier
+    for i in range(9):
+        running += int(deltas[i])
+        assert_eq(int(cumuls[i]), running,
+            "cumul annoncé après T%d incohérent avec les deltas" % (i + 1))
+    assert_eq(running, 150 + claimed_new, "le total de fin de plan doit boucler")
