@@ -28,8 +28,8 @@ consomme les couches livrées par
   et le chemin de code exercé reste celui du vrai réseau — indispensable pour
   itérer sur les écrans.
 - **Tests** : toute la logique vit dans des **presenters `RefCounted` purs**
-  couverts par GUT headless ; les `.tscn` ne gardent que du câblage, vérifié par
-  la checklist manuelle.
+  couverts par GUT headless ; les écrans ne gardent que du câblage, lui-même
+  couvert headless (§9). Ne reste manuel que le rendu et le chemin relais réel.
 
 ---
 
@@ -80,7 +80,7 @@ Enregistré comme autoload dans `project.godot`. Fichier :
 
 | Membre | Rôle |
 |---|---|
-| `start_local()` | Session hôte sur `InMemoryTransport` + adversaire factice |
+| `start_local(time_scale := 1.0, seed_value := -1)` | Session hôte sur `InMemoryTransport` + adversaire factice ; `seed_value < 0` tire au sort |
 | `create_room(url)` | `WebSocketTransport.connect_create(url)` ; le code arrive par `room_created` |
 | `join_room(code, url := DEFAULT_RELAY_URL)` | `WebSocketTransport.connect_join(url, code)` — le code est saisi à chaque partie, l'URL a un défaut |
 | `view() -> Dictionary` | `host_view()` si hôte, `reconciler.current_view()` si invité |
@@ -88,10 +88,13 @@ Enregistré comme autoload dans `project.godot`. Fichier :
 | `db() -> ContentDB` | Le contenu chargé au boot |
 | `local_id() -> String` | Identité du joueur local (absente de la vue — voir §7) |
 | `leave()` | Détruit session et transport, retour à l'état neutre |
+| `is_host() -> bool` | Rôle du joueur local ; les écrans n'en ont pas besoin, `submit()` absorbant l'asymétrie |
+| `boot(db)` | Injection de contenu, réservée aux tests ; en jeu `_ready()` charge le contenu compilé |
+| `default_relay_url() -> String` | Valeur de départ du champ « Relais » du lobby |
 
 ### Signaux
 
-`room_created(code)` · `match_started(role)` · `view_updated(view)` ·
+`room_created(code)` · `match_started(is_host: bool)` · `view_updated(view)` ·
 `events_received(events)` · `session_paused(peer)` · `session_resumed(peer)` ·
 `session_ended(reason)`
 
@@ -257,7 +260,7 @@ de règle** : ni nom de champ de la vue, ni chaîne de type d'intent.
 
 | Fonction | Sortie |
 |---|---|
-| `ingredient_catalog(db, view)` | `[{id, name, cost, affordable}]` — `affordable` = `cost <= you.budget_left` et `you.ingredients.size() < config.ingredients_max` |
+| `ingredient_catalog(db, view)` | `[{id, name, cost, affordable}]` — `affordable` = `cost <= you.budget_left` et `you.ingredients.size() < db.match_config.ingredients_per_player_max` |
 | `chosen_ingredients(db, view)` | `[{index, id, name, cost}]` |
 | `action_catalog(db, view)` | `[{id, name, addable}]` |
 | `timeline_rows(db, view)` | `[{index, id, name}]` |
@@ -267,7 +270,7 @@ de règle** : ni nom de champ de la vue, ni chaîne de type d'intent.
 | `ready_button_text(view)` | `"Je suis prêt"` / `"Annuler prêt"` selon `you.ready` |
 | `add_ingredient(id)` … `toggle_ready(view)` | Constructeurs de dicts d'Intention |
 
-Les bornes (`ingredients_max`, `timeline_max`, budget) ne sont **pas** dans la vue
+Les bornes (`ingredients_per_player_max`, `timeline_actions_max`, budget) ne sont **pas** dans la vue
 — `get_view` ne renvoie que `phase`, `phase_time_left`, `result`, `you`,
 `opponents`. Le presenter les lit dans `db.match_config`, que le client a déjà
 chargé : aucune modification de `core/` n'est nécessaire.
@@ -299,6 +302,10 @@ local (`you` / `opponents` sont relatifs au lecteur), d'où le `local_id()` expo
 par `MatchSession`. L'ordre remonte explicitement le joueur local en tête : le tri
 alphabétique des identifiants le placerait second dans la plupart des cas réels
 (`"dummy" < "local"`, `"guest" < "host"`).
+
+`outcome_text(view, local_id)` → `"VICTOIRE"` / `"DÉFAITE"` / `"ÉGALITÉ"` / `"—"`,
+le titre de l'écran de fin. Le tiret couvre la vue sans `result` : la phase de
+jugement peut être affichée avant que le cœur n'ait statué.
 
 `dish_comparison(view)` → `[{stat, mine, theirs}]`, une ligne par `Stats.KEYS`.
 Sert le critère « les deux plats révélés ». Aucun filtre à lever : la vue publique
@@ -357,7 +364,8 @@ le corriger demanderait d'adresser les événements par destinataire dans
 | `NetSession.events_produced` | L'hôte et l'invité reçoivent le même flux d'événements | GUT headless |
 | `GameContent.load_db()` | Charge `content/compiled/content.json`, échoue proprement si absent | GUT headless |
 | `MatchSession` | Match local complet planning → FINISHED, `_process` pompé à la main | GUT headless |
-| `.tscn` | Câblage, changement de scène, bandeaux de panne, chemin relais réel | manuel (`docs/MANUAL-E2E.md`) |
+| Écrans (`lobby`, `planning`, `execution`, `judgment`) | Câblage réel : geste → Intention → cœur → vue → widgets, sur l'autoload et des vues issues de `get_view` | GUT headless |
+| Rendu et chemin relais réel | Placement, grisé visible, infobulles, double-clic, deux instances à travers le relais | manuel (`docs/MANUAL-E2E.md`) |
 
 **Les vues de test sont construites via `GameCore.get_view()` sur un état réel**,
 jamais écrites à la main : un dict inventé validerait une vue imaginaire.
@@ -365,8 +373,16 @@ jamais écrites à la main : un dict inventé validerait une vue imaginaire.
 `MatchSession` est un `Node`, mais il **reste testable en headless** : un test
 l'instancie directement (`preload(...).new()`), lui injecte un `ContentDB` de
 fixture, appelle `start_local()` et pompe `_process(delta)` à la main jusqu'à
-`FINISHED`. Aucun arbre de scène n'est nécessaire. Seul le câblage des `.tscn` et
-le chemin relais réel restent manuels.
+`FINISHED`. Aucun arbre de scène n'est nécessaire.
+
+**Les écrans non plus ne sont pas laissés au manuel.** La rédaction initiale de cette
+section les y renvoyait ; l'exécution du plan a montré que c'était une erreur de
+cadrage. Un `Control` construit en GDScript s'instancie sous GUT, se monte avec
+`add_child_autofree`, reçoit un `item_activated.emit(i)` à la place du double-clic, et
+ses widgets se relisent (`get_item_text`, `is_item_disabled`). Un presenter juste dont
+personne n'affiche le résultat laisse le critère non satisfait — c'est arrivé deux fois
+dans ce plan. Ne restent manuels que le **rendu** proprement dit et le chemin relais
+réel entre deux instances.
 
 Conséquence de nommage : le script **ne porte pas** de `class_name MatchSession` —
 Godot 4 refuse qu'une classe globale porte le nom d'un autoload. L'autoload
