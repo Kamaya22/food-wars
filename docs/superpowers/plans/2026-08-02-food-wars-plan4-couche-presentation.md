@@ -15,7 +15,7 @@
 - **`core/` n'est pas modifié.** Aucun `Node`, aucun `get_tree()`, aucun `.tscn` n'y apparaît. Vérification : `grep -rn "extends Node\|get_tree\|\.tscn" core/` doit rester muet.
 - **`presentation/match_session.gd` est le seul fichier de `presentation/` autorisé à toucher le *moteur* et le *transport*** : `GameCore`, une instance de `GameState`, `NetSession`, `Protocol`, `Reconciler`, `InMemoryTransport`, `WebSocketTransport`. Vérification : `grep -rln "GameCore\|NetSession\|Protocol\.\|Reconciler\|Transport" presentation/` ne doit remonter que `presentation/match_session.gd`.
 - En revanche, le **vocabulaire pur** de `core/` et `content/` est librement utilisable partout dans `presentation/` : `Intents.*`, `Stats.KEYS`, l'énumération `GameState.Phase`, `ContentDB`, `IngredientRes`, `ActionRes`, `CardRes`. Ce sont des constantes et des types de données sans comportement — le contrat que la vue transporte déjà (`view["phase"]` est un `int` de `GameState.Phase`). Interdire cette vocabulaire obligerait à le recopier, donc à le laisser dériver.
-- Les changements de `net/` sont **strictement additifs** : les 168 tests Godot existants restent verts, aucun n'est réécrit.
+- Les changements de `net/` sont **strictement additifs** : les 184 tests Godot existants restent verts, aucun n'est réécrit.
 - **Grey-box** : uniquement des `Control` natifs (`Button`, `Label`, `LineEdit`, `ItemList`, `VBoxContainer`, `HBoxContainer`, `PanelContainer`). Zéro asset, zéro `Theme`, zéro animation.
 - Le script d'autoload **ne porte pas** de `class_name MatchSession` : Godot 4 refuse qu'une classe globale porte le nom d'un autoload. Les tests le chargent par chemin (`preload("res://presentation/match_session.gd")`).
 - Les vues de test sont **toujours** construites via `GameCore.get_view()` sur un état réel, jamais écrites à la main.
@@ -129,7 +129,7 @@ Expected : PASS (2 tests). Le second test exerce volontairement le chemin d'erre
 - [ ] **Step 5: Lancer la suite complète (aucune régression)**
 
 Run : `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 170 tests (168 + 2).
+Expected : « All tests passed! », 186 tests (184 + 2).
 
 - [ ] **Step 6: Commit**
 
@@ -251,7 +251,7 @@ ne rien y toucher.
 - [ ] **Step 6: Lancer la suite complète (le changement est additif)**
 
 Run : `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 173 tests.
+Expected : « All tests passed! », 189 tests.
 
 - [ ] **Step 7: Commit**
 
@@ -509,7 +509,7 @@ Expected : PASS (7 tests).
 - [ ] **Step 5: Lancer la suite complète**
 
 Run : `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 180 tests.
+Expected : « All tests passed! », 196 tests.
 
 - [ ] **Step 6: Commit**
 
@@ -754,7 +754,7 @@ script = ExtResource("1_match")
 L'autoload est désormais instancié dans **tous** les runs, y compris GUT : il charge le contenu compilé au démarrage.
 
 Run : `godot --headless --import` puis `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 180 tests. Si `content/compiled/content.json` manque, `tests/test_game_content.gd` bascule en `pending()` sur son premier cas — lancer alors `python scripts/build_content.py`.
+Expected : « All tests passed! », 196 tests. Si `content/compiled/content.json` manque, `tests/test_game_content.gd` bascule en `pending()` sur son premier cas — lancer alors `python scripts/build_content.py`.
 
 - [ ] **Step 6: Vérification manuelle**
 
@@ -1178,7 +1178,7 @@ Expected : PASS (11 tests).
 - [ ] **Step 9: Suite complète**
 
 Run : `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 197 tests.
+Expected : « All tests passed! », 213 tests.
 
 - [ ] **Step 10: Commit**
 
@@ -1375,7 +1375,7 @@ func _screen_for(phase: int) -> Control:
 - [ ] **Step 3: Importer et vérifier que la suite reste verte**
 
 Run : `godot --headless --import` puis `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 197 tests (aucun test nouveau — l'écran est du câblage, sa logique est déjà couverte par T5).
+Expected : « All tests passed! », 213 tests (aucun test nouveau — l'écran est du câblage, sa logique est déjà couverte par T5).
 
 - [ ] **Step 4: Vérification manuelle**
 
@@ -1798,7 +1798,7 @@ static func _opponent_dish(view: Dictionary) -> Dictionary:
 
 Run : `godot --headless --import` puis
 `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 216 tests.
+Expected : « All tests passed! », 232 tests.
 
 - [ ] **Step 8: Commit**
 
@@ -2030,7 +2030,7 @@ func _screen_for(phase: int) -> Control:
 - [ ] **Step 4: Importer et vérifier que la suite reste verte**
 
 Run : `godot --headless --import` puis `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 216 tests.
+Expected : « All tests passed! », 232 tests.
 
 - [ ] **Step 5: Vérification manuelle**
 
@@ -2132,7 +2132,7 @@ func _on_quit_pressed() -> void:
 - [ ] **Step 2: Vérifier que la suite reste verte**
 
 Run : `godot --headless --import` puis `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 216 tests.
+Expected : « All tests passed! », 232 tests.
 
 - [ ] **Step 3: Étendre la checklist manuelle**
 
@@ -2222,19 +2222,29 @@ git commit -m "feat(presentation): bandeaux de panne, retour au lobby, checklist
 
 Soit **48 tests neufs**, répartis par tâche : T1 +2 · T2 +3 · T3 +7 · T4 +0 · T5 +17 ·
 T6 +0 · T7 +19 · T8 +0 · T9 +0. Cumuls attendus à la fin de chaque tâche :
-**170 · 173 · 180 · 180 · 197 · 197 · 216 · 216 · 216**.
+**186 · 189 · 196 · 196 · 213 · 213 · 232 · 232 · 232**.
 
-**Total attendu en fin de plan : 216 tests Godot** (168 au départ + 48), plus les 9 tests Node du relais, inchangés.
+**Total attendu en fin de plan : 232 tests Godot** (184 au départ + 48), plus les 9 tests Node du relais, inchangés.
 
-Le point de départ est 168 et non 129 : la vérification IVVQ de `food-wars-020` a ajouté
-`tests/test_presentation_plan4_contract.gd` (**39 tests**) qui fige les hypothèses de ce
-plan sur `core/` et `net/`, ainsi que la couverture des critères de 022 et 023 par les
-tâches qui les servent. Ces tests doivent rester verts pendant toute l'exécution du plan —
-sauf ceux qui décrivent l'absence de `events_produced`, que la tâche T2 rend caducs et
-doit mettre à jour en même temps qu'elle ajoute le signal.
+Le point de départ est 184 et non 129 : les vérifications IVVQ ont ajouté deux fichiers
+que **le plan ne produit pas**, et dont l'effectif entre donc dans le point de départ et
+jamais dans les deltas —
 
-> Ce chiffre de 167 est lui-même sous garde : `test_les_deltas_par_tache_somment_aux_cumuls_annonces`
-> dans le fichier de contrat repart de 168 et rejoue les neuf cumuls. Si le fichier de
-> contrat grossit encore, ce test échoue — c'est voulu. La première version codait 150 en
-> dur alors que le fichier avait grandi : elle répétait l'erreur du document au lieu de la
-> détecter.
+- `tests/test_presentation_plan4_contract.gd` (**39 tests**, ticket 020) : fige les
+  hypothèses de ce plan sur `core/` et `net/`, et la couverture des critères de 022 et 023
+  par les tâches qui les servent ;
+- `tests/test_lobby_scene.gd` (**16 tests**, ticket 021) : couvre le câblage des scènes du
+  lobby, que la suite headless ne touchait pas.
+
+Ces tests doivent rester verts pendant toute l'exécution du plan — sauf ceux qui décrivent
+l'absence de `events_produced`, que la tâche T2 rend caducs et doit mettre à jour en même
+temps qu'elle ajoute le signal.
+
+> Le chiffre 184 est lui-même sous garde :
+> `test_les_deltas_par_tache_somment_aux_cumuls_annonces` le recalcule à partir de
+> `REFERENCE_TESTS` (129, figé) plus les tests de **tous** les fichiers listés dans
+> `VERIFICATION_TEST_FILES`, comptés à l'exécution, et exige que le plan annonce la même
+> valeur. Ajouter un fichier de vérification sans l'inscrire dans cette liste fait donc
+> échouer le garde — c'est voulu. Les deux versions précédentes se sont trompées
+> exactement là : la première codait 150 en dur alors que le fichier avait grandi, la
+> seconde ne comptait que son propre fichier et n'a pas vu les 16 tests du second.

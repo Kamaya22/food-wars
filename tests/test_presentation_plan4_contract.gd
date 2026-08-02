@@ -19,10 +19,20 @@ const SPEC_PATH := "res://docs/superpowers/specs/2026-08-02-food-wars-presentati
 const PLAN_PATH := "res://docs/superpowers/plans/2026-08-02-food-wars-plan4-couche-presentation.md"
 const COMPILED_CONTENT_PATH := "res://content/compiled/content.json"
 
-# Effectif de la suite AVANT ce fichier, c'est-à-dire l'état livré par les tickets
-# 001 à 019. C'est la seule constante de comptage légitime ici : elle décrit du code
-# déjà figé, pas ce fichier-ci, dont l'effectif est mesuré à l'exécution.
+# Effectif de la suite AVANT tout fichier de vérification, c'est-à-dire l'état livré
+# par les tickets 001 à 019. C'est la seule constante de comptage légitime ici : elle
+# décrit du code déjà figé, pas les fichiers de vérification, dont l'effectif est
+# mesuré à l'exécution.
 const REFERENCE_TESTS := 129
+
+# Fichiers de VÉRIFICATION : ajoutés par l'IVVQ, ils ne sont produits par aucune
+# tâche du plan. Leur effectif entre donc dans le point de départ, jamais dans les
+# deltas. En ajouter un sans l'inscrire ici fausserait à nouveau les cumuls — d'où
+# la liste explicite, dont le contenu est compté à l'exécution et non écrit à la main.
+const VERIFICATION_TEST_FILES := [
+    "res://tests/test_presentation_plan4_contract.gd",
+    "res://tests/test_lobby_scene.gd",
+]
 
 var _db: ContentDB
 var _spec: String = ""
@@ -538,13 +548,13 @@ func test_les_deltas_par_tache_somment_aux_cumuls_annonces():
     for m in re_cumul.search_all(tail):
         cumuls.append(int(m.get_string(0)))
     assert_gt(cumuls.size(), 8, "neuf cumuls attendus")
-    # Le point de départ n'est PAS codé en dur. Ce fichier fait lui-même partie de la
-    # suite : écrire son effectif à la main condamne le garde à répéter l'erreur du
-    # document dès qu'on y ajoute un test — c'est précisément ce qui est arrivé avec
-    # la valeur 150, restée en place quand le fichier est passé de 21 à 38 tests.
-    # On le dérive donc : 129 tests de référence + les tests de ce fichier, comptés
-    # à l'exécution.
-    var base := REFERENCE_TESTS + _own_test_count()
+    # Le point de départ n'est PAS codé en dur : l'écrire à la main condamne le garde
+    # à répéter l'erreur du document dès qu'on ajoute un test de vérification. C'est
+    # arrivé deux fois — la valeur 150 restée en place quand ce fichier est passé de
+    # 21 à 38 tests, puis les cumuls périmés de 16 quand la vérification de
+    # food-wars-021 a ajouté un SECOND fichier, que le garde ne comptait pas.
+    # On le dérive donc de tous les fichiers de vérification, pas du seul courant.
+    var base := REFERENCE_TESTS + _verification_test_count()
     assert_string_contains(_plan, "Le point de départ est %d" % base,
         "le plan doit annoncer le même point de départ que celui qu'on mesure")
     var running := base
@@ -554,15 +564,20 @@ func test_les_deltas_par_tache_somment_aux_cumuls_annonces():
             "cumul annoncé après T%d incohérent avec les deltas" % (i + 1))
     assert_eq(running, base + claimed_new, "le total de fin de plan doit boucler")
 
-# Compte les tests de CE fichier à l'exécution. get_method_list() peut répéter un
-# nom (surcharges, héritage GutTest) : on déduplique avant de compter.
-func _own_test_count() -> int:
-    var seen: Dictionary = {}
-    for m in get_method_list():
-        var n := String(m["name"])
-        if n.begins_with("test_"):
-            seen[n] = true
-    return seen.size()
+# Compte les tests de TOUS les fichiers de vérification, à l'exécution, en lisant
+# leur source. On ne passe pas par get_method_list() : il ne voit que le script
+# courant, et c'est exactement l'angle mort qui a laissé les cumuls dériver de 16
+# quand la vérification de food-wars-021 a ajouté un second fichier.
+func _verification_test_count() -> int:
+    var n := 0
+    for path in VERIFICATION_TEST_FILES:
+        assert_true(FileAccess.file_exists(path),
+            "fichier de vérification déclaré mais absent : %s" % path)
+        var src := FileAccess.get_file_as_string(path)
+        for line in src.split("\n"):
+            if String(line).begins_with("func test_"):
+                n += 1
+    return n
 
 # --- Blocage 2 de la revue n°2 : un critère planifié mais jamais vérifié ---
 #
