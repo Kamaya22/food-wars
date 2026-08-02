@@ -569,6 +569,51 @@ func test_les_deltas_par_tache_somment_aux_cumuls_annonces():
             "cumul annoncé après T%d incohérent avec les deltas" % (i + 1))
     assert_eq(running, base + claimed_new, "le total de fin de plan doit boucler")
 
+# --- Le même garde, étendu aux chiffres que personne ne gardait ---
+#
+# Troisième fois que ce document dérive sur ses propres totaux. Les deux premières
+# sont racontées plus haut ; la troisième a été trouvée en revue de food-wars-024 :
+# le récapitulatif était juste, mais les neuf lignes « Expected : … N tests » des
+# tâches annonçaient encore le total d'avant, et T9 — la tâche du ticket en cours —
+# envoyait son exécutant vérifier 305 là où la suite en rend 323. Le garde ne lisait
+# que `Le point de départ est` et les cumuls, donc il n'a rien vu.
+#
+# Le principe est le même qu'ailleurs ici : aucun chiffre écrit à la main dans le
+# document n'est cru sur parole, tous sont recalculés à l'exécution.
+
+func _cumuls() -> Array:
+    var re := RegEx.new()
+    re.compile("\\d+")
+    var out: Array = []
+    for m in re.search_all(_plan.substr(_plan.find("Cumuls attendus"), 220)):
+        out.append(int(m.get_string(0)))
+    return out
+
+func test_chaque_tache_annonce_le_meme_total_que_les_cumuls():
+    # Une tâche dit « lance la suite, attends-toi à N » ; le récapitulatif dit
+    # « après cette tâche, il y en a M ». N et M sont le même nombre.
+    var cumuls := _cumuls()
+    assert_gt(cumuls.size(), 8, "neuf cumuls doivent être lisibles")
+    var re := RegEx.new()
+    re.compile("Expected : « All tests passed! », (\\d+) tests")
+    for n in range(1, 10):
+        var section := _task_section(n)
+        var m := re.search(section)
+        assert_not_null(m, "T%d doit annoncer le total attendu après sa propre étape de suite" % n)
+        if m == null:
+            continue
+        assert_eq(int(m.get_string(1)), int(cumuls[n - 1]),
+            "T%d annonce %s tests alors que le cumul après T%d vaut %d"
+                % [n, m.get_string(1), n, int(cumuls[n - 1])])
+
+func test_le_point_de_depart_est_annonce_du_meme_chiffre_partout():
+    # Il est écrit deux fois : en clair, puis dans le paragraphe qui explique le
+    # garde. Les deux doivent suivre la mesure, pas seulement la première.
+    var base := REFERENCE_TESTS + _verification_test_count()
+    assert_string_contains(_plan, "Le point de départ est %d" % base)
+    assert_string_contains(_plan, "Le chiffre %d est lui-même sous garde" % base,
+        "le paragraphe du garde doit citer le même point de départ que la mesure")
+
 # Compte les tests de TOUS les fichiers de vérification, à l'exécution, en lisant
 # leur source. On ne passe pas par get_method_list() : il ne voit que le script
 # courant, et c'est exactement l'angle mort qui a laissé les cumuls dériver de 16

@@ -129,7 +129,7 @@ Expected : PASS (2 tests). Le second test exerce volontairement le chemin d'erre
 - [ ] **Step 5: Lancer la suite complète (aucune régression)**
 
 Run : `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 186 tests (184 + 2).
+Expected : « All tests passed! », 275 tests (273 + 2).
 
 - [ ] **Step 6: Commit**
 
@@ -251,7 +251,7 @@ ne rien y toucher.
 - [ ] **Step 6: Lancer la suite complète (le changement est additif)**
 
 Run : `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 189 tests.
+Expected : « All tests passed! », 278 tests.
 
 - [ ] **Step 7: Commit**
 
@@ -509,7 +509,7 @@ Expected : PASS (7 tests).
 - [ ] **Step 5: Lancer la suite complète**
 
 Run : `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 196 tests.
+Expected : « All tests passed! », 285 tests.
 
 - [ ] **Step 6: Commit**
 
@@ -754,7 +754,7 @@ script = ExtResource("1_match")
 L'autoload est désormais instancié dans **tous** les runs, y compris GUT : il charge le contenu compilé au démarrage.
 
 Run : `godot --headless --import` puis `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 196 tests. Si `content/compiled/content.json` manque, `tests/test_game_content.gd` bascule en `pending()` sur son premier cas — lancer alors `python scripts/build_content.py`.
+Expected : « All tests passed! », 285 tests. Si `content/compiled/content.json` manque, `tests/test_game_content.gd` bascule en `pending()` sur son premier cas — lancer alors `python scripts/build_content.py`.
 
 - [ ] **Step 6: Vérification manuelle**
 
@@ -1178,7 +1178,7 @@ Expected : PASS (11 tests).
 - [ ] **Step 9: Suite complète**
 
 Run : `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 213 tests.
+Expected : « All tests passed! », 302 tests.
 
 - [ ] **Step 10: Commit**
 
@@ -1375,7 +1375,7 @@ func _screen_for(phase: int) -> Control:
 - [ ] **Step 3: Importer et vérifier que la suite reste verte**
 
 Run : `godot --headless --import` puis `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 213 tests (aucun test nouveau — l'écran est du câblage, sa logique est déjà couverte par T5).
+Expected : « All tests passed! », 302 tests (aucun test nouveau — l'écran est du câblage, sa logique est déjà couverte par T5).
 
 - [ ] **Step 4: Vérification manuelle**
 
@@ -1876,7 +1876,7 @@ static func _opponent_dish(view: Dictionary) -> Dictionary:
 
 Run : `godot --headless --import` puis
 `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 305 tests.
+Expected : « All tests passed! », 325 tests.
 
 - [ ] **Step 8: Commit**
 
@@ -2108,7 +2108,7 @@ func _screen_for(phase: int) -> Control:
 - [ ] **Step 4: Importer et vérifier que la suite reste verte**
 
 Run : `godot --headless --import` puis `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 305 tests.
+Expected : « All tests passed! », 325 tests.
 
 - [ ] **Step 5: Vérification manuelle**
 
@@ -2228,7 +2228,7 @@ la même phrase.
 - [ ] **Step 2: Vérifier que la suite reste verte**
 
 Run : `godot --headless --import` puis `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 305 tests.
+Expected : « All tests passed! », 325 tests.
 
 - [ ] **Step 3: Étendre la checklist manuelle**
 
@@ -2329,15 +2329,15 @@ git commit -m "feat(presentation): bandeaux de panne, retour au lobby, checklist
 
 Soit **52 tests neufs**, répartis par tâche : T1 +2 · T2 +3 · T3 +7 · T4 +0 · T5 +17 ·
 T6 +0 · T7 +23 · T8 +0 · T9 +0. Cumuls attendus à la fin de chaque tâche :
-**273 · 276 · 283 · 283 · 300 · 300 · 323 · 323 · 323**.
+**275 · 278 · 285 · 285 · 302 · 302 · 325 · 325 · 325**.
 
-**Total attendu en fin de plan : 323 tests Godot** (271 au départ + 52), plus les 9 tests Node du relais, inchangés.
+**Total attendu en fin de plan : 325 tests Godot** (273 au départ + 52), plus les 9 tests Node du relais, inchangés.
 
-Le point de départ est 271 et non 129 : les vérifications IVVQ ont ajouté sept fichiers
+Le point de départ est 273 et non 129 : les vérifications IVVQ ont ajouté sept fichiers
 que **le plan ne produit pas**, et dont l'effectif entre donc dans le point de départ et
 jamais dans les deltas —
 
-- `tests/test_presentation_plan4_contract.gd` (**39 tests**, ticket 020) : fige les
+- `tests/test_presentation_plan4_contract.gd` (**41 tests**, ticket 020) : fige les
   hypothèses de ce plan sur `core/` et `net/`, et la couverture des critères de 022 et 023
   par les tâches qui les servent ;
 - `tests/test_lobby_scene.gd` (**16 tests**, ticket 021) : couvre le câblage des scènes du
@@ -2389,7 +2389,7 @@ Ces tests doivent rester verts pendant toute l'exécution du plan — sauf ceux 
 l'absence de `events_produced`, que la tâche T2 rend caducs et doit mettre à jour en même
 temps qu'elle ajoute le signal.
 
-> Le chiffre 253 est lui-même sous garde :
+> Le chiffre 273 est lui-même sous garde :
 > `test_les_deltas_par_tache_somment_aux_cumuls_annonces` le recalcule à partir de
 > `REFERENCE_TESTS` (129, figé) plus les tests de **tous** les fichiers listés dans
 > `VERIFICATION_TEST_FILES`, comptés à l'exécution, et exige que le plan annonce la même
