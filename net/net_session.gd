@@ -7,6 +7,13 @@ signal session_paused(peer_id: String)
 signal session_aborted(reason: String)
 signal session_resumed(peer_id: String)
 
+# Le flux d'événements du cœur, identique des deux côtés de la couture réseau.
+# L'hôte l'émet au moment où il diffuse ; l'invité quand il reçoit KIND_EVENTS.
+# Sans lui, l'hôte diffusait res.events puis les jetait : il ne pouvait afficher
+# ni `judged`, ni `match_finished`, ni `intent_rejected`, alors que l'invité les
+# recevait. La présentation peut donc s'abonner sans savoir de quel côté elle est.
+signal events_produced(events: Array)
+
 var role: int = Role.HOST
 var local_id: String = ""
 var reconciler: Reconciler = null      # invité uniquement
@@ -92,6 +99,10 @@ func _on_host_message(from_peer: String, msg: Dictionary) -> void:
     _broadcast(res.events)
 
 func _broadcast(events: Array) -> void:
+    # Rien sur liste vide : host_resync() passe par ici avec [] pour rediffuser les
+    # vues après une reprise, et réveiller l'UI à ce moment-là n'aurait aucun sens.
+    if not events.is_empty():
+        events_produced.emit(events)
     _tick_id += 1
     for pid in _peers:
         _transport.send(pid, Protocol.build_events(events))
@@ -112,6 +123,8 @@ func _on_guest_message(_from_peer: String, msg: Dictionary) -> void:
             reconciler.apply_snapshot(r.view, r.tick_id, r.ack_seq)
         Protocol.KIND_EVENTS:
             last_events = Protocol.read_events(msg)
+            if not last_events.is_empty():
+                events_produced.emit(last_events)
 
 # --- pannes ---
 func _on_peer_disconnected(peer_id: String) -> void:

@@ -179,7 +179,13 @@ func test_le_transport_expose_poll_comme_l_appelle_la_boucle_de_frame():
     t.poll(0.016)   # ne doit pas planter : la boucle de frame du plan sonde le transport
     assert_true(true, "ITransport.poll(delta) existe")
 
-func test_events_produced_serait_bien_un_ajout_strictement_nouveau():
+# Ce test affirmait à l'origine que le nom `events_produced` était LIBRE — c'était
+# sa raison d'être avant que le plan ne soit déroulé. La tâche T2 vient de l'occuper,
+# rendant cette assertion caduque par construction. On l'inverse plutôt que de la
+# supprimer : ce qu'il faut désormais figer, c'est que le signal existe ET que rien
+# d'existant n'a été écrasé au passage. C'est la seconde moitié — les signaux et la
+# propriété préexistants toujours là — qui porte la vérification d'additivité.
+func test_events_produced_existe_et_reste_un_ajout_additif():
     var script: Script = load("res://net/net_session.gd")
     assert_not_null(script, "net/net_session.gd doit exister")
     var taken: Array = []
@@ -189,8 +195,8 @@ func test_events_produced_serait_bien_un_ajout_strictement_nouveau():
         taken.append(String(m["name"]))
     for p in script.get_script_property_list():
         taken.append(String(p["name"]))
-    assert_false(taken.has("events_produced"),
-        "le plan ajoute events_produced : le nom doit être libre aujourd'hui")
+    assert_true(taken.has("events_produced"),
+        "T2 du plan 4 ajoute events_produced à NetSession")
     for existing in ["session_paused", "session_resumed", "session_aborted"]:
         assert_true(taken.has(existing),
             "le plan relaie %s : le signal doit exister" % existing)

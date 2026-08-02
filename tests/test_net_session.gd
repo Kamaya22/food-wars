@@ -106,3 +106,40 @@ func test_guest_emits_aborted_on_host_drop():
     guest.session_aborted.connect(func(reason): aborted.append(reason))
     (w.host.transport() as InMemoryTransport).drop()
     assert_eq(aborted, ["host_disconnected"])
+
+# --- events_produced : l'hôte voit enfin ses propres événements (plan 4, T2) ---
+#
+# Avant ce signal, host_apply_local et host_tick diffusaient res.events puis les
+# jetaient : l'hôte ne pouvait afficher ni judged, ni match_finished, ni
+# intent_rejected. L'invité, lui, les recevait par KIND_EVENTS. Le signal remet les
+# deux côtés sur le même flux.
+
+func test_hote_emet_events_produced_sur_intent_local():
+    var state := GameCore.start_match(_db, _db.match_config, 7, ["p0", "p1"])
+    var pair := InMemoryTransport.pair("p0", "p1")
+    var host := NetSession.create_host(_db, state, pair[0], "p0", ["p1"])
+    var seen: Array = []
+    host.events_produced.connect(func(evs): seen.append_array(evs))
+    host.host_apply_local({"type": Intents.ADD_INGREDIENT, "ingredient_id": "tomate"})
+    assert_eq(seen.size(), 1, "l'hôte reçoit son propre événement")
+    assert_eq(String(seen[0]["type"]), "ingredient_added")
+
+func test_invite_emet_events_produced_sur_message_events():
+    var state := GameCore.start_match(_db, _db.match_config, 7, ["p0", "p1"])
+    var pair := InMemoryTransport.pair("p0", "p1")
+    var host := NetSession.create_host(_db, state, pair[0], "p0", ["p1"])
+    var guest := NetSession.create_guest(_db, pair[1], "p1", "p0")
+    var seen: Array = []
+    guest.events_produced.connect(func(evs): seen.append_array(evs))
+    host.host_apply_local({"type": Intents.ADD_ACTION, "action_id": "cuire"})
+    assert_eq(seen.size(), 1, "l'invité reçoit le même flux")
+    assert_eq(String(seen[0]["type"]), "action_added")
+
+func test_events_produced_ne_part_pas_sur_liste_vide():
+    var state := GameCore.start_match(_db, _db.match_config, 7, ["p0", "p1"])
+    var pair := InMemoryTransport.pair("p0", "p1")
+    var host := NetSession.create_host(_db, state, pair[0], "p0", ["p1"])
+    var count := [0]
+    host.events_produced.connect(func(_evs): count[0] += 1)
+    host.host_resync()   # _broadcast([]) : resync sans événement
+    assert_eq(count[0], 0, "un resync vide ne doit pas réveiller l'UI")
