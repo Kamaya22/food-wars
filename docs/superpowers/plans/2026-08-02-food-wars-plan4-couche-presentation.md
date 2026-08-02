@@ -1838,7 +1838,7 @@ static func _opponent_dish(view: Dictionary) -> Dictionary:
 
 Run : `godot --headless --import` puis
 `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 251 tests.
+Expected : « All tests passed! », 279 tests (251 + les 28 tests d'écran de la vérification de 023).
 
 - [ ] **Step 8: Commit**
 
@@ -2070,7 +2070,7 @@ func _screen_for(phase: int) -> Control:
 - [ ] **Step 4: Importer et vérifier que la suite reste verte**
 
 Run : `godot --headless --import` puis `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 251 tests.
+Expected : « All tests passed! », 279 tests (251 + les 28 tests d'écran de la vérification de 023).
 
 - [ ] **Step 5: Vérification manuelle**
 
@@ -2172,7 +2172,7 @@ func _on_quit_pressed() -> void:
 - [ ] **Step 2: Vérifier que la suite reste verte**
 
 Run : `godot --headless --import` puis `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 251 tests.
+Expected : « All tests passed! », 279 tests (251 + les 28 tests d'écran de la vérification de 023).
 
 - [ ] **Step 3: Étendre la checklist manuelle**
 
@@ -2262,11 +2262,11 @@ git commit -m "feat(presentation): bandeaux de panne, retour au lobby, checklist
 
 Soit **50 tests neufs**, répartis par tâche : T1 +2 · T2 +3 · T3 +7 · T4 +0 · T5 +17 ·
 T6 +0 · T7 +21 · T8 +0 · T9 +0. Cumuls attendus à la fin de chaque tâche :
-**203 · 206 · 213 · 213 · 230 · 230 · 251 · 251 · 251**.
+**231 · 234 · 241 · 241 · 258 · 258 · 279 · 279 · 279**.
 
-**Total attendu en fin de plan : 251 tests Godot** (201 au départ + 50), plus les 9 tests Node du relais, inchangés.
+**Total attendu en fin de plan : 279 tests Godot** (229 au départ + 50), plus les 9 tests Node du relais, inchangés.
 
-Le point de départ est 201 et non 129 : les vérifications IVVQ ont ajouté trois fichiers
+Le point de départ est 229 et non 129 : les vérifications IVVQ ont ajouté cinq fichiers
 que **le plan ne produit pas**, et dont l'effectif entre donc dans le point de départ et
 jamais dans les deltas —
 
@@ -2277,13 +2277,27 @@ jamais dans les deltas —
   lobby, que la suite headless ne touchait pas ;
 - `tests/test_planning_screen.gd` (**17 tests**, ticket 022) : couvre la moitié ÉCRAN des
   cinq critères de 022 — le trajet double-clic → Intention → cœur → vue → widgets, que ni
-  T5 (presenters purs) ni T6 (aucun test) ne touchaient.
+  T5 (presenters purs) ni T6 (aucun test) ne touchaient ;
+- `tests/test_execution_screen.gd` (**13 tests**, ticket 023) : moitié ÉCRAN des critères 1
+  et 2 de 023 — timeline cochée par le temps réel du cœur, journal alimenté par
+  `events_received`, aiguillage des quatre phases par la coquille ;
+- `tests/test_judgment_screen.gd` (**15 tests**, ticket 023) : moitié ÉCRAN des critères 3,
+  4 et 5 de 023 — les deux plats affichés, le détail par critère qui somme au score
+  affiché, le bouton « Retour au menu » et la partie qu'on relance derrière.
+
+Les deux derniers existent parce que T8 est déclarée « sans test » et que sa
+**vérification manuelle** (étape 5, points 6 à 9) était le SEUL contrôle de quatre des cinq
+critères de 023 — un presenter juste dont personne n'affiche le résultat laisse le critère
+non satisfait, suite verte et cases cochées. Le seul point qui reste hors de portée
+headless est le `change_scene_to_file` du retour au menu : il remplacerait la scène
+courante du run de tests. Ce qui l'entoure est couvert (bouton branché, scène cible
+instanciable, session remise à zéro, partie neuve relancée).
 
 Ces tests doivent rester verts pendant toute l'exécution du plan — sauf ceux qui décrivent
 l'absence de `events_produced`, que la tâche T2 rend caducs et doit mettre à jour en même
 temps qu'elle ajoute le signal.
 
-> Le chiffre 201 est lui-même sous garde :
+> Le chiffre 229 est lui-même sous garde :
 > `test_les_deltas_par_tache_somment_aux_cumuls_annonces` le recalcule à partir de
 > `REFERENCE_TESTS` (129, figé) plus les tests de **tous** les fichiers listés dans
 > `VERIFICATION_TEST_FILES`, comptés à l'exécution, et exige que le plan annonce la même
