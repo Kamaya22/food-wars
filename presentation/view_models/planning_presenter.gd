@@ -83,11 +83,19 @@ static func card_playable(view: Dictionary, card: CardRes) -> Dictionary:
         return {"ok": false, "error": "action liée non en cours sur la cible"}
     return {"ok": true, "error": ""}
 
+# La cible d'une carte adverse est le premier joueur de la TABLE qui n'est pas le
+# lanceur (CardResolver.target_id itère sur state.player_order). `get_view` construit
+# `opponents` en parcourant ce même player_order, et les dictionnaires Godot gardent
+# leur ordre d'insertion : la première clé est donc la bonne cible, sans tri.
+#
+# Trier serait un contresens — l'ordre de table n'a aucune raison d'être alphabétique.
+# La version triée a réellement existé ici et désignait le mauvais joueur dès trois
+# participants ; tests/test_card_playability_equivalence.gd garde les deux sens.
 static func _target_of(view: Dictionary, card: CardRes) -> Dictionary:
     if card.target == CardRes.Target.SELF:
         return _you(view)
     var opponents: Dictionary = view.get("opponents", {})
-    var ids := _sorted_ids(opponents)
+    var ids: Array = opponents.keys()
     if ids.is_empty():
         return _you(view)
     return opponents[ids[0]]

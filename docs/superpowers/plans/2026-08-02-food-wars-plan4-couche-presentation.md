@@ -1487,12 +1487,50 @@ func test_carte_globale_en_execution():
     var state := GameCore.start_match(_db, _db.match_config, 5, ["p0", "p1"])
     state.phase = GameState.Phase.EXECUTION
     _assert_equivalent(state, "card_boost_umami", "globale / exécution")
+
+# --- Désignation de la cible ---
+#
+# Les sept cas ci-dessus ne peuvent PAS départager les deux implémentations : à deux
+# joueurs il n'y a qu'un seul adversaire, donc tout choix le désigne. Les deux cas
+# suivants existent pour ça.
+#
+#   CardResolver.target_id       → premier de `state.player_order` qui n'est pas le
+#                                  lanceur (core/systems/card_resolver.gd:7)
+#   PlanningPresenter._target_of → première clé de `view.opponents`
+#
+# L'ordre des joueurs est celui de la table, il n'a aucune raison d'être alphabétique.
+# On le choisit donc à contre-emploi de l'alphabet : un presenter qui trierait ses clés
+# désignerait "aa" là où le cœur désigne "zz".
+
+func test_la_cible_suit_l_ordre_des_joueurs_et_non_l_alphabet():
+    var state := GameCore.start_match(_db, _db.match_config, 5, ["p0", "zz", "aa"])
+    state.phase = GameState.Phase.EXECUTION
+    state.players["zz"].timeline = ["cuire"]
+    state.players["zz"].exec_index = 0
+    state.players["aa"].timeline = ["mixer"]
+    state.players["aa"].exec_index = 0
+    assert_true(bool(CardResolver.is_playable(state, "p0", _db.cards["card_saboter"])["ok"]),
+        "prémisse : pour le cœur, la cible est zz et son action liée tourne")
+    _assert_equivalent(state, "card_saboter", "cible / ordre de table")
+
+func test_la_cible_suit_l_ordre_des_joueurs_meme_quand_l_alphabet_l_avantage():
+    # Le symétrique, sans lequel le cas ci-dessus se satisferait d'un presenter qui
+    # viserait toujours le DERNIER par ordre alphabétique.
+    var state := GameCore.start_match(_db, _db.match_config, 5, ["p0", "zz", "aa"])
+    state.phase = GameState.Phase.EXECUTION
+    state.players["zz"].timeline = ["mixer"]
+    state.players["zz"].exec_index = 0
+    state.players["aa"].timeline = ["cuire"]
+    state.players["aa"].exec_index = 0
+    assert_false(bool(CardResolver.is_playable(state, "p0", _db.cards["card_saboter"])["ok"]),
+        "prémisse : la cible du cœur est zz, qui ne cuit pas")
+    _assert_equivalent(state, "card_saboter", "cible / alphabet trompeur")
 ```
 
 - [ ] **Step 2: Lancer le test d'équivalence**
 
 Run : `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gtest=res://tests/test_card_playability_equivalence.gd -gexit`
-Expected : PASS (7 tests) — `PlanningPresenter.card_playable` existe déjà depuis T5. Si un cas échoue, c'est `card_playable` qui est faux : corriger le presenter, jamais le cœur.
+Expected : ÉCHEC sur les deux derniers cas (7 verts / 2 rouges). `PlanningPresenter.card_playable` existe depuis T5, mais son `_target_of` trie les adversaires par ordre alphabétique alors que `CardResolver.target_id` suit `state.player_order` — divergence relevée en revue de `food-wars-022`, invisible à deux joueurs. Corriger `_target_of` pour prendre `opponents.keys()[0]` **sans tri** (`get_view` construit `opponents` dans l'ordre de `player_order`, et les dictionnaires Godot conservent l'ordre d'insertion). Règle générale : quand ce fichier échoue, c'est le presenter qui a tort, jamais le cœur.
 
 - [ ] **Step 3: Écrire les tests des deux presenters**
 
@@ -1800,7 +1838,7 @@ static func _opponent_dish(view: Dictionary) -> Dictionary:
 
 Run : `godot --headless --import` puis
 `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 232 tests.
+Expected : « All tests passed! », 251 tests.
 
 - [ ] **Step 8: Commit**
 
@@ -2032,7 +2070,7 @@ func _screen_for(phase: int) -> Control:
 - [ ] **Step 4: Importer et vérifier que la suite reste verte**
 
 Run : `godot --headless --import` puis `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 232 tests.
+Expected : « All tests passed! », 251 tests.
 
 - [ ] **Step 5: Vérification manuelle**
 
@@ -2134,7 +2172,7 @@ func _on_quit_pressed() -> void:
 - [ ] **Step 2: Vérifier que la suite reste verte**
 
 Run : `godot --headless --import` puis `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 232 tests.
+Expected : « All tests passed! », 251 tests.
 
 - [ ] **Step 3: Étendre la checklist manuelle**
 
@@ -2218,15 +2256,15 @@ git commit -m "feat(presentation): bandeaux de panne, retour au lobby, checklist
 | `tests/test_match_session.gd` | 7 | Mode local complet, `submit`, signaux, `leave` |
 | `tests/test_view_signature.gd` | 6 | Stabilité au minuteur, sensibilité au contenu (y compris au plat) |
 | `tests/test_planning_presenter.gd` | 11 | Catalogues, bornes, main, plat, Intentions |
-| `tests/test_card_playability_equivalence.gd` | 7 | Presenter ≡ `CardResolver.is_playable` |
+| `tests/test_card_playability_equivalence.gd` | 9 | Presenter ≡ `CardResolver.is_playable`, désignation de la cible comprise |
 | `tests/test_execution_presenter.gd` | 4 | Progression, non-divulgation de la main adverse, annonce des événements |
 | `tests/test_judgment_presenter.gd` | 8 | Verdict, scores, révélation des deux plats, détail par critère |
 
-Soit **48 tests neufs**, répartis par tâche : T1 +2 · T2 +3 · T3 +7 · T4 +0 · T5 +17 ·
-T6 +0 · T7 +19 · T8 +0 · T9 +0. Cumuls attendus à la fin de chaque tâche :
-**203 · 206 · 213 · 213 · 230 · 230 · 249 · 249 · 249**.
+Soit **50 tests neufs**, répartis par tâche : T1 +2 · T2 +3 · T3 +7 · T4 +0 · T5 +17 ·
+T6 +0 · T7 +21 · T8 +0 · T9 +0. Cumuls attendus à la fin de chaque tâche :
+**203 · 206 · 213 · 213 · 230 · 230 · 251 · 251 · 251**.
 
-**Total attendu en fin de plan : 249 tests Godot** (201 au départ + 48), plus les 9 tests Node du relais, inchangés.
+**Total attendu en fin de plan : 251 tests Godot** (201 au départ + 50), plus les 9 tests Node du relais, inchangés.
 
 Le point de départ est 201 et non 129 : les vérifications IVVQ ont ajouté trois fichiers
 que **le plan ne produit pas**, et dont l'effectif entre donc dans le point de départ et
