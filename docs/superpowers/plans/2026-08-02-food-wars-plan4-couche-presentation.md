@@ -1525,6 +1525,44 @@ func test_la_cible_suit_l_ordre_des_joueurs_meme_quand_l_alphabet_l_avantage():
     assert_false(bool(CardResolver.is_playable(state, "p0", _db.cards["card_saboter"])["ok"]),
         "prémisse : la cible du cœur est zz, qui ne cuit pas")
     _assert_equivalent(state, "card_saboter", "cible / alphabet trompeur")
+
+# --- La même équivalence, mais du côté de l'INVITÉ ---
+#
+# Les cas ci-dessus travaillent sur une vue rendue par get_view, donc celle de l'HÔTE.
+# L'invité reçoit du JSON. Un garde qui ne teste que le côté hôte laisserait passer une
+# divergence qui ne se produit que sur le fil.
+
+func _guest_view_of(state: GameState, viewer: String) -> Dictionary:
+    var msg := Protocol.build_snapshot(GameCore.get_view(_db, state, viewer), 1, 0)
+    var restored: Dictionary = Protocol.read_snapshot(Protocol.deserialize(Protocol.serialize(msg)))["view"]
+    var r := Reconciler.new()
+    r.apply_snapshot(restored, 1, 0)
+    return r.current_view()
+
+func test_equivalence_tient_a_travers_le_reseau_en_1v1():
+    var state := GameCore.start_match(_db, _db.match_config, 5, ["host", "guest"])
+    state.phase = GameState.Phase.EXECUTION
+    state.players["host"].timeline = ["cuire"]
+    state.players["host"].exec_index = 0
+    var card: CardRes = _db.cards["card_saboter"]
+    var expected := CardResolver.is_playable(state, "guest", card)
+    var actual := PlanningPresenter.card_playable(_guest_view_of(state, "guest"), card)
+    assert_eq(bool(actual["ok"]), bool(expected["ok"]),
+        "vue reçue par l'invité : verdict presenter ≠ verdict cœur")
+    assert_true(bool(expected["ok"]), "prémisse : l'hôte cuit, la carte est jouable")
+
+func test_limite_connue_la_vue_serialisee_perd_l_ordre_des_joueurs():
+    # CE TEST DOCUMENTE UN DÉFAUT (food-wars-030), il ne le corrige pas. `JSON.parse`
+    # rend les clés triées : l'ordre de la table est détruit sur le fil, donc à trois
+    # joueurs la vue de l'invité ne permet plus de désigner la cible du cœur. Quand
+    # food-wars-030 sera fait, ce test échouera — il faudra le supprimer.
+    var state := GameCore.start_match(_db, _db.match_config, 5, ["p0", "zz", "aa"])
+    var local_order: Array = (GameCore.get_view(_db, state, "p0")["opponents"] as Dictionary).keys()
+    var guest_order: Array = (_guest_view_of(state, "p0")["opponents"] as Dictionary).keys()
+    assert_eq(local_order, ["zz", "aa"], "chez l'hôte, l'ordre est celui de la table")
+    assert_eq(guest_order, ["aa", "zz"], "sur le fil, JSON le remplace par l'ordre alphabétique")
+    assert_ne(guest_order, local_order,
+        "tant que ce test passe, la cible n'est pas dérivable de la vue de l'invité")
 ```
 
 - [ ] **Step 2: Lancer le test d'équivalence**
@@ -1838,7 +1876,7 @@ static func _opponent_dish(view: Dictionary) -> Dictionary:
 
 Run : `godot --headless --import` puis
 `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 279 tests (251 + les 28 tests d'écran de la vérification de 023).
+Expected : « All tests passed! », 281 tests.
 
 - [ ] **Step 8: Commit**
 
@@ -2070,7 +2108,7 @@ func _screen_for(phase: int) -> Control:
 - [ ] **Step 4: Importer et vérifier que la suite reste verte**
 
 Run : `godot --headless --import` puis `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 279 tests (251 + les 28 tests d'écran de la vérification de 023).
+Expected : « All tests passed! », 281 tests.
 
 - [ ] **Step 5: Vérification manuelle**
 
@@ -2172,7 +2210,7 @@ func _on_quit_pressed() -> void:
 - [ ] **Step 2: Vérifier que la suite reste verte**
 
 Run : `godot --headless --import` puis `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 279 tests (251 + les 28 tests d'écran de la vérification de 023).
+Expected : « All tests passed! », 281 tests.
 
 - [ ] **Step 3: Étendre la checklist manuelle**
 
@@ -2256,15 +2294,15 @@ git commit -m "feat(presentation): bandeaux de panne, retour au lobby, checklist
 | `tests/test_match_session.gd` | 7 | Mode local complet, `submit`, signaux, `leave` |
 | `tests/test_view_signature.gd` | 6 | Stabilité au minuteur, sensibilité au contenu (y compris au plat) |
 | `tests/test_planning_presenter.gd` | 11 | Catalogues, bornes, main, plat, Intentions |
-| `tests/test_card_playability_equivalence.gd` | 9 | Presenter ≡ `CardResolver.is_playable`, désignation de la cible comprise |
+| `tests/test_card_playability_equivalence.gd` | 11 | Presenter ≡ `CardResolver.is_playable`, désignation de la cible, équivalence à travers le réseau |
 | `tests/test_execution_presenter.gd` | 4 | Progression, non-divulgation de la main adverse, annonce des événements |
 | `tests/test_judgment_presenter.gd` | 8 | Verdict, scores, révélation des deux plats, détail par critère |
 
-Soit **50 tests neufs**, répartis par tâche : T1 +2 · T2 +3 · T3 +7 · T4 +0 · T5 +17 ·
-T6 +0 · T7 +21 · T8 +0 · T9 +0. Cumuls attendus à la fin de chaque tâche :
-**231 · 234 · 241 · 241 · 258 · 258 · 279 · 279 · 279**.
+Soit **52 tests neufs**, répartis par tâche : T1 +2 · T2 +3 · T3 +7 · T4 +0 · T5 +17 ·
+T6 +0 · T7 +23 · T8 +0 · T9 +0. Cumuls attendus à la fin de chaque tâche :
+**231 · 234 · 241 · 241 · 258 · 258 · 281 · 281 · 281**.
 
-**Total attendu en fin de plan : 279 tests Godot** (229 au départ + 50), plus les 9 tests Node du relais, inchangés.
+**Total attendu en fin de plan : 281 tests Godot** (229 au départ + 52), plus les 9 tests Node du relais, inchangés.
 
 Le point de départ est 229 et non 129 : les vérifications IVVQ ont ajouté cinq fichiers
 que **le plan ne produit pas**, et dont l'effectif entre donc dans le point de départ et

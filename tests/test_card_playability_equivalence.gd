@@ -102,3 +102,55 @@ func test_la_cible_suit_l_ordre_des_joueurs_meme_quand_l_alphabet_l_avantage():
     assert_false(bool(CardResolver.is_playable(state, "p0", _db.cards["card_saboter"])["ok"]),
         "prémisse : la cible du cœur est zz, qui ne cuit pas")
     _assert_equivalent(state, "card_saboter", "cible / alphabet trompeur")
+
+# --- La même équivalence, mais du côté de l'INVITÉ ---
+#
+# Les cas ci-dessus travaillent tous sur une vue rendue par GameCore.get_view, donc
+# sur la vue de l'HÔTE. L'invité, lui, ne reçoit pas cet objet : il reçoit du JSON.
+# Un garde qui ne teste que le côté hôte laisserait passer une divergence qui ne se
+# produit que sur le fil — exactement ce que ces tests existent pour empêcher.
+
+func _guest_view_of(state: GameState, viewer: String) -> Dictionary:
+    # Trajet réel : get_view → Protocol.build_snapshot → serialize → deserialize →
+    # read_snapshot → Reconciler. C'est ce que current_view() rend chez l'invité.
+    var msg := Protocol.build_snapshot(GameCore.get_view(_db, state, viewer), 1, 0)
+    var restored: Dictionary = Protocol.read_snapshot(Protocol.deserialize(Protocol.serialize(msg)))["view"]
+    var r := Reconciler.new()
+    r.apply_snapshot(restored, 1, 0)
+    return r.current_view()
+
+func test_equivalence_tient_a_travers_le_reseau_en_1v1():
+    # La configuration réellement livrée : deux joueurs. C'est le cas qui doit être
+    # juste, et il l'est — avec un seul adversaire, tout choix le désigne.
+    var state := GameCore.start_match(_db, _db.match_config, 5, ["host", "guest"])
+    state.phase = GameState.Phase.EXECUTION
+    state.players["host"].timeline = ["cuire"]
+    state.players["host"].exec_index = 0
+    var card: CardRes = _db.cards["card_saboter"]
+    var expected := CardResolver.is_playable(state, "guest", card)
+    var actual := PlanningPresenter.card_playable(_guest_view_of(state, "guest"), card)
+    assert_eq(bool(actual["ok"]), bool(expected["ok"]),
+        "vue reçue par l'invité : verdict presenter ≠ verdict cœur")
+    assert_true(bool(expected["ok"]), "prémisse : l'hôte cuit, la carte est jouable")
+
+func test_limite_connue_la_vue_serialisee_perd_l_ordre_des_joueurs():
+    # CE TEST DOCUMENTE UN DÉFAUT, il ne le corrige pas — voir food-wars-030.
+    #
+    # `JSON.parse` rend les clés d'un dictionnaire triées alphabétiquement : l'ordre
+    # d'insertion de `opponents`, qui est celui de `player_order` chez l'hôte, est
+    # détruit sur le fil. À trois joueurs ou plus, la vue de l'invité ne contient donc
+    # PLUS l'information nécessaire pour désigner la cible que le cœur désignera.
+    #
+    # Aucun choix de `_target_of` ne peut être juste des deux côtés : trier était juste
+    # chez l'invité et faux chez l'hôte, ne pas trier fait l'inverse. Il faut que la vue
+    # porte l'ordre de la table.
+    #
+    # Quand food-wars-030 sera fait, ce test ÉCHOUERA. C'est voulu : il faudra le
+    # supprimer, et l'échec est le rappel que la limite n'existe plus.
+    var state := GameCore.start_match(_db, _db.match_config, 5, ["p0", "zz", "aa"])
+    var local_order: Array = (GameCore.get_view(_db, state, "p0")["opponents"] as Dictionary).keys()
+    var guest_order: Array = (_guest_view_of(state, "p0")["opponents"] as Dictionary).keys()
+    assert_eq(local_order, ["zz", "aa"], "chez l'hôte, l'ordre est celui de la table")
+    assert_eq(guest_order, ["aa", "zz"], "sur le fil, JSON le remplace par l'ordre alphabétique")
+    assert_ne(guest_order, local_order,
+        "tant que ce test passe, la cible n'est pas dérivable de la vue de l'invité")

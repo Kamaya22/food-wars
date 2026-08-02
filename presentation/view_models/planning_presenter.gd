@@ -86,11 +86,20 @@ static func card_playable(view: Dictionary, card: CardRes) -> Dictionary:
 # La cible d'une carte adverse est le premier joueur de la TABLE qui n'est pas le
 # lanceur (CardResolver.target_id itère sur state.player_order). `get_view` construit
 # `opponents` en parcourant ce même player_order, et les dictionnaires Godot gardent
-# leur ordre d'insertion : la première clé est donc la bonne cible, sans tri.
+# leur ordre d'insertion : chez l'hôte, la première clé est donc la bonne cible.
 #
-# Trier serait un contresens — l'ordre de table n'a aucune raison d'être alphabétique.
-# La version triée a réellement existé ici et désignait le mauvais joueur dès trois
-# participants ; tests/test_card_playability_equivalence.gd garde les deux sens.
+# LIMITE CONNUE (food-wars-030) : chez l'invité, cette vue a traversé JSON, qui rend
+# les clés triées alphabétiquement. L'ordre de la table est détruit sur le fil, et
+# aucun choix fait ici ne peut être juste des deux côtés — trier était juste chez
+# l'invité et faux chez l'hôte, ne pas trier fait exactement l'inverse. Corriger
+# demande que la vue porte l'ordre des joueurs, donc une modification de get_view.
+#
+# Sans effet sur le jeu tel qu'il est livré : les parties sont en 1v1
+# (["local","dummy"] ou ["host","guest"]), et avec un adversaire unique tout choix le
+# désigne. Le verdict n'est de toute façon qu'un indice d'affichage — l'hôte reste
+# autoritaire et refuse une carte injouable.
+# tests/test_card_playability_equivalence.gd garde le 1v1 à travers le réseau et
+# documente la limite au-delà.
 static func _target_of(view: Dictionary, card: CardRes) -> Dictionary:
     if card.target == CardRes.Target.SELF:
         return _you(view)
