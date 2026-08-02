@@ -280,18 +280,38 @@ bascule simplement l'état.
 ### `ExecutionPresenter`
 
 `timeline_progress(db, view)` → `[{index, name, state}]` avec `state` ∈
-`done` / `current` / `pending`, dérivé de `you.exec_index` et `you.exec_elapsed`.
-`opponent_rows(db, view)` n'expose que ce que `_public_view` autorise : ingrédients,
+`done` / `current` / `pending`, dérivé de `you.exec_index`.
+`opponent_rows(db, view)` n'expose que ce que la vue publique autorise : ingrédients,
 timeline, `ready`, `exec_index`, `dish`, `hand_count`, `deck_count` — **jamais** la
 main adverse. L'anti-triche reste porté par `get_view`, la présentation n'a rien à
 filtrer.
+
+`event_lines(events)` → `["⚡ <description>", …]`, filtré sur `event_fired`. Sert le
+critère « événements aléatoires annoncés » de `food-wars-023`. Il prend des
+**événements**, pas une vue : un événement est un fait ponctuel, il n'apparaît nulle
+part dans la vue. L'écran s'abonne donc à `MatchSession.events_received`.
 
 ### `JudgmentPresenter`
 
 `verdict_lines(view, local_id)` traduit `result = {scores, winner}` en
 « Vous / Adversaire / Égalité ». La vue **ne contient pas** l'identité du joueur
 local (`you` / `opponents` sont relatifs au lecteur), d'où le `local_id()` exposé
-par `MatchSession`.
+par `MatchSession`. L'ordre remonte explicitement le joueur local en tête : le tri
+alphabétique des identifiants le placerait second dans la plupart des cas réels
+(`"dummy" < "local"`, `"guest" < "host"`).
+
+`dish_comparison(view)` → `[{stat, mine, theirs}]`, une ligne par `Stats.KEYS`.
+Sert le critère « les deux plats révélés ». Aucun filtre à lever : la vue publique
+laissait déjà passer `dish`.
+
+`score_breakdown(db, view)` → `[{criterion, weight, mine, theirs, mine_points,
+theirs_points}]`. Sert le critère « détail du score par critère ». Il refait terme à
+terme la somme de `JudgmentEngine.score_dish` (`dish[c.id] × c.weight` sur
+`db.criteria`) — donc une duplication de règle, gardée par un test qui vérifie que le
+détail somme exactement au score calculé par le cœur.
+
+Ni `dish_comparison` ni `score_breakdown` ne prennent de `local_id` : la vue est déjà
+relative à son lecteur.
 
 ---
 

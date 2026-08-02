@@ -15,7 +15,7 @@
 - **`core/` n'est pas modifié.** Aucun `Node`, aucun `get_tree()`, aucun `.tscn` n'y apparaît. Vérification : `grep -rn "extends Node\|get_tree\|\.tscn" core/` doit rester muet.
 - **`presentation/match_session.gd` est le seul fichier de `presentation/` autorisé à toucher le *moteur* et le *transport*** : `GameCore`, une instance de `GameState`, `NetSession`, `Protocol`, `Reconciler`, `InMemoryTransport`, `WebSocketTransport`. Vérification : `grep -rln "GameCore\|NetSession\|Protocol\.\|Reconciler\|Transport" presentation/` ne doit remonter que `presentation/match_session.gd`.
 - En revanche, le **vocabulaire pur** de `core/` et `content/` est librement utilisable partout dans `presentation/` : `Intents.*`, `Stats.KEYS`, l'énumération `GameState.Phase`, `ContentDB`, `IngredientRes`, `ActionRes`, `CardRes`. Ce sont des constantes et des types de données sans comportement — le contrat que la vue transporte déjà (`view["phase"]` est un `int` de `GameState.Phase`). Interdire cette vocabulaire obligerait à le recopier, donc à le laisser dériver.
-- Les changements de `net/` sont **strictement additifs** : les 150 tests Godot existants restent verts, aucun n'est réécrit.
+- Les changements de `net/` sont **strictement additifs** : les 168 tests Godot existants restent verts, aucun n'est réécrit.
 - **Grey-box** : uniquement des `Control` natifs (`Button`, `Label`, `LineEdit`, `ItemList`, `VBoxContainer`, `HBoxContainer`, `PanelContainer`). Zéro asset, zéro `Theme`, zéro animation.
 - Le script d'autoload **ne porte pas** de `class_name MatchSession` : Godot 4 refuse qu'une classe globale porte le nom d'un autoload. Les tests le chargent par chemin (`preload("res://presentation/match_session.gd")`).
 - Les vues de test sont **toujours** construites via `GameCore.get_view()` sur un état réel, jamais écrites à la main.
@@ -129,7 +129,7 @@ Expected : PASS (2 tests). Le second test exerce volontairement le chemin d'erre
 - [ ] **Step 5: Lancer la suite complète (aucune régression)**
 
 Run : `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 152 tests (150 + 2).
+Expected : « All tests passed! », 170 tests (168 + 2).
 
 - [ ] **Step 6: Commit**
 
@@ -251,7 +251,7 @@ ne rien y toucher.
 - [ ] **Step 6: Lancer la suite complète (le changement est additif)**
 
 Run : `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 155 tests.
+Expected : « All tests passed! », 173 tests.
 
 - [ ] **Step 7: Commit**
 
@@ -509,7 +509,7 @@ Expected : PASS (7 tests).
 - [ ] **Step 5: Lancer la suite complète**
 
 Run : `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 162 tests.
+Expected : « All tests passed! », 180 tests.
 
 - [ ] **Step 6: Commit**
 
@@ -754,7 +754,7 @@ script = ExtResource("1_match")
 L'autoload est désormais instancié dans **tous** les runs, y compris GUT : il charge le contenu compilé au démarrage.
 
 Run : `godot --headless --import` puis `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 162 tests. Si `content/compiled/content.json` manque, un `USER ERROR` du `push_error` de `GameContent` apparaît sans faire échouer la suite — lancer alors `python scripts/build_content.py`.
+Expected : « All tests passed! », 180 tests. Si `content/compiled/content.json` manque, `tests/test_game_content.gd` bascule en `pending()` sur son premier cas — lancer alors `python scripts/build_content.py`.
 
 - [ ] **Step 6: Vérification manuelle**
 
@@ -1178,7 +1178,7 @@ Expected : PASS (11 tests).
 - [ ] **Step 9: Suite complète**
 
 Run : `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 179 tests.
+Expected : « All tests passed! », 197 tests.
 
 - [ ] **Step 10: Commit**
 
@@ -1375,7 +1375,7 @@ func _screen_for(phase: int) -> Control:
 - [ ] **Step 3: Importer et vérifier que la suite reste verte**
 
 Run : `godot --headless --import` puis `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 179 tests (aucun test nouveau — l'écran est du câblage, sa logique est déjà couverte par T5).
+Expected : « All tests passed! », 197 tests (aucun test nouveau — l'écran est du câblage, sa logique est déjà couverte par T5).
 
 - [ ] **Step 4: Vérification manuelle**
 
@@ -1388,6 +1388,14 @@ Attendu :
 5. Ajouter des actions → elles apparaissent numérotées dans la timeline ; à 6 actions, le catalogue d'actions se grise.
 6. Dans « Ma main », `Umami+` est actif et `Sabotage` grisé (survoler affiche le motif).
 7. Cliquer « Je suis prêt » → le bouton devient « Annuler prêt », puis la phase bascule en EXÉCUTION (l'adversaire factice est déjà prêt) et le corps de l'écran redevient vide — attendu jusqu'à T8.
+8. **Critère « Intention refusée = retour visuel » de `food-wars-022`.** Provoquer un
+   refus : après avoir posé 6 ingrédients (le maximum), forcer un septième ajout en
+   double-cliquant une entrée du catalogue restée active — ou, plus sûrement, lancer une
+   fois le jeu avec `MatchSession.submit({"type": Intents.ADD_INGREDIENT, "ingredient_id": "inexistant"})`
+   appelé depuis `_on_ready_pressed`. Attendu : le label sous le budget affiche
+   « Action refusée : … » avec le motif rendu par le cœur. **C'est le seul point qui
+   vérifie ce critère** : la logique est côté cœur, l'écran n'a rien de testable
+   headless ici.
 
 - [ ] **Step 5: Commit**
 
@@ -1633,9 +1641,11 @@ Créer `presentation/view_models/execution_presenter.gd` :
 class_name ExecutionPresenter
 extends RefCounted
 
-# La vue publique d'un adversaire (GameCore._public_view) contient ingredients,
-# timeline, ready, exec_index, dish, hand_count, deck_count — jamais sa main.
-# L'anti-triche est porté par get_view : la présentation n'a rien à filtrer.
+# La vue publique d'un adversaire contient ingredients, timeline, ready, exec_index,
+# dish, hand_count, deck_count — jamais sa main. L'anti-triche est porté par le cœur,
+# dans get_view : la présentation n'a rien à filtrer.
+# (Ne pas nommer ici le type du moteur : le grep de frontière de T9 remonterait ce
+# fichier en plus de match_session.gd, sur une simple mention en commentaire.)
 
 static func timeline_progress(db: ContentDB, view: Dictionary) -> Array:
     var you: Dictionary = view.get("you", {})
@@ -1788,7 +1798,7 @@ static func _opponent_dish(view: Dictionary) -> Dictionary:
 
 Run : `godot --headless --import` puis
 `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 198 tests.
+Expected : « All tests passed! », 216 tests.
 
 - [ ] **Step 8: Commit**
 
@@ -2020,7 +2030,7 @@ func _screen_for(phase: int) -> Control:
 - [ ] **Step 4: Importer et vérifier que la suite reste verte**
 
 Run : `godot --headless --import` puis `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 198 tests.
+Expected : « All tests passed! », 216 tests.
 
 - [ ] **Step 5: Vérification manuelle**
 
@@ -2031,6 +2041,27 @@ Attendu :
 3. Quand une carte contextuelle devient jouable (action liée en cours chez la cible), elle se dé-grise. La jouer modifie le plat affiché au tour suivant.
 4. Fin de l'exécution → écran de jugement : `VICTOIRE` / `DÉFAITE` / `ÉGALITÉ` et les deux scores.
 5. L'en-tête passe à `TERMINÉ` et l'écran de jugement reste affiché.
+
+Les quatre points suivants sont les **seuls** qui vérifient quatre critères
+d'acceptation de `food-wars-023`. Les presenters sont couverts sous GUT, mais un
+presenter juste dont personne n'affiche le résultat laisse le critère non satisfait :
+
+6. **« Événements aléatoires annoncés à l'écran ».** Pendant l'exécution, la liste
+   « Événements » se remplit d'au moins une ligne `⚡ …` (la fixture déclenche
+   `Coupure de courant`). Si elle reste vide sur toute une exécution, relancer :
+   le tirage est aléatoire. Vide sur trois parties = le câblage de `events_received`
+   est cassé.
+7. **« Les deux plats révélés en phase de jugement ».** La liste « Les deux plats »
+   montre six lignes, une par statistique, avec **deux** valeurs chacune (moi /
+   adversaire) — et elles diffèrent si les plats diffèrent.
+8. **« Détail du score par critère ».** La liste « Détail du score » montre une ligne
+   par critère avec son poids. Vérifier à la main que la somme des points « moi »
+   égale le score affiché en haut : c'est ce que le test d'équivalence garantit sous
+   GUT, ce point confirme que c'est bien ce qui est affiché.
+9. **« Retour au menu / rejouer depuis l'écran de fin ».** Le bouton « Retour au
+   menu » de l'écran de jugement ramène au lobby, et relancer « Partie locale »
+   démarre une partie neuve (budget plein, panier vide). À ne pas confondre avec
+   « Quitter la partie » de la coquille, ajouté en T9.
 
 - [ ] **Step 6: Commit**
 
@@ -2101,7 +2132,7 @@ func _on_quit_pressed() -> void:
 - [ ] **Step 2: Vérifier que la suite reste verte**
 
 Run : `godot --headless --import` puis `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 198 tests.
+Expected : « All tests passed! », 216 tests.
 
 - [ ] **Step 3: Étendre la checklist manuelle**
 
@@ -2118,8 +2149,16 @@ Ajouter à la fin de `docs/MANUAL-E2E.md` une section :
    puis « Je suis prêt ».
 4. Exécution : la timeline se coche (`✔` / `▶` / `…`), la ligne adversaire
    affiche son avancement et son **nombre** de cartes, jamais leur identité.
-5. Jugement : VICTOIRE / DÉFAITE / ÉGALITÉ + les deux scores.
-6. « Quitter la partie » → retour au lobby, on peut relancer une partie.
+5. Exécution : la liste « Événements » reçoit au moins une ligne `⚡ …` (tirage
+   aléatoire — relancer si besoin, mais vide sur trois parties = câblage cassé).
+6. Une Intention refusée par le cœur affiche « Action refusée : … » sous le budget,
+   à l'écran de planning.
+7. Jugement : VICTOIRE / DÉFAITE / ÉGALITÉ + les deux scores.
+8. Jugement : « Les deux plats » liste les six statistiques avec les deux valeurs,
+   et « Détail du score » une ligne par critère avec son poids ; la somme des points
+   « moi » retombe sur le score affiché.
+9. « Retour au menu » (écran de jugement) → lobby, et une nouvelle partie démarre
+   propre. Distinct de « Quitter la partie » (coquille), qui abandonne en cours.
 
 ### B. Partie en réseau réel (deux instances + relais)
 
@@ -2183,12 +2222,19 @@ git commit -m "feat(presentation): bandeaux de panne, retour au lobby, checklist
 
 Soit **48 tests neufs**, répartis par tâche : T1 +2 · T2 +3 · T3 +7 · T4 +0 · T5 +17 ·
 T6 +0 · T7 +19 · T8 +0 · T9 +0. Cumuls attendus à la fin de chaque tâche :
-**152 · 155 · 162 · 162 · 179 · 179 · 198 · 198 · 198**.
+**170 · 173 · 180 · 180 · 197 · 197 · 216 · 216 · 216**.
 
-**Total attendu en fin de plan : 198 tests Godot** (150 au départ + 48), plus les 9 tests Node du relais, inchangés.
+**Total attendu en fin de plan : 216 tests Godot** (168 au départ + 48), plus les 9 tests Node du relais, inchangés.
 
-Le point de départ est 150 et non 129 : la vérification IVVQ de `food-wars-020` a ajouté
-`tests/test_presentation_plan4_contract.gd` (21 tests) qui fige les hypothèses de ce plan
-sur `core/` et `net/`. Ces tests doivent rester verts pendant toute l'exécution du plan —
+Le point de départ est 168 et non 129 : la vérification IVVQ de `food-wars-020` a ajouté
+`tests/test_presentation_plan4_contract.gd` (**39 tests**) qui fige les hypothèses de ce
+plan sur `core/` et `net/`, ainsi que la couverture des critères de 022 et 023 par les
+tâches qui les servent. Ces tests doivent rester verts pendant toute l'exécution du plan —
 sauf ceux qui décrivent l'absence de `events_produced`, que la tâche T2 rend caducs et
 doit mettre à jour en même temps qu'elle ajoute le signal.
+
+> Ce chiffre de 167 est lui-même sous garde : `test_les_deltas_par_tache_somment_aux_cumuls_annonces`
+> dans le fichier de contrat repart de 168 et rejoue les neuf cumuls. Si le fichier de
+> contrat grossit encore, ce test échoue — c'est voulu. La première version codait 150 en
+> dur alors que le fichier avait grandi : elle répétait l'erreur du document au lieu de la
+> détecter.

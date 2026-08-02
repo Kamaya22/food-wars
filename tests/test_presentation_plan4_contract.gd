@@ -19,6 +19,11 @@ const SPEC_PATH := "res://docs/superpowers/specs/2026-08-02-food-wars-presentati
 const PLAN_PATH := "res://docs/superpowers/plans/2026-08-02-food-wars-plan4-couche-presentation.md"
 const COMPILED_CONTENT_PATH := "res://content/compiled/content.json"
 
+# Effectif de la suite AVANT ce fichier, c'est-à-dire l'état livré par les tickets
+# 001 à 019. C'est la seule constante de comptage légitime ici : elle décrit du code
+# déjà figé, pas ce fichier-ci, dont l'effectif est mesuré à l'exécution.
+const REFERENCE_TESTS := 129
+
 var _db: ContentDB
 var _spec: String = ""
 var _plan: String = ""
@@ -527,9 +532,71 @@ func test_les_deltas_par_tache_somment_aux_cumuls_annonces():
     for m in re_cumul.search_all(tail):
         cumuls.append(int(m.get_string(0)))
     assert_gt(cumuls.size(), 8, "neuf cumuls attendus")
-    var running := 150   # point de départ : 129 de référence + les 21 de ce fichier
+    # Le point de départ n'est PAS codé en dur. Ce fichier fait lui-même partie de la
+    # suite : écrire son effectif à la main condamne le garde à répéter l'erreur du
+    # document dès qu'on y ajoute un test — c'est précisément ce qui est arrivé avec
+    # la valeur 150, restée en place quand le fichier est passé de 21 à 38 tests.
+    # On le dérive donc : 129 tests de référence + les tests de ce fichier, comptés
+    # à l'exécution.
+    var base := REFERENCE_TESTS + _own_test_count()
+    assert_string_contains(_plan, "Le point de départ est %d" % base,
+        "le plan doit annoncer le même point de départ que celui qu'on mesure")
+    var running := base
     for i in range(9):
         running += int(deltas[i])
         assert_eq(int(cumuls[i]), running,
             "cumul annoncé après T%d incohérent avec les deltas" % (i + 1))
-    assert_eq(running, 150 + claimed_new, "le total de fin de plan doit boucler")
+    assert_eq(running, base + claimed_new, "le total de fin de plan doit boucler")
+
+# Compte les tests de CE fichier à l'exécution. get_method_list() peut répéter un
+# nom (surcharges, héritage GutTest) : on déduplique avant de compter.
+func _own_test_count() -> int:
+    var seen: Dictionary = {}
+    for m in get_method_list():
+        var n := String(m["name"])
+        if n.begins_with("test_"):
+            seen[n] = true
+    return seen.size()
+
+# --- Blocage 2 de la revue n°2 : un critère planifié mais jamais vérifié ---
+#
+# Les presenters sont couverts sous GUT, mais la moitié « écran » d'un critère ne
+# l'est pas : un presenter juste dont personne n'affiche le résultat laisse le
+# critère non satisfait, suite verte et cases cochées. Chacun des cinq éléments
+# d'interface doit donc apparaître DEUX fois dans le plan : à l'endroit qui le
+# crée, et dans une checklist de vérification manuelle.
+
+const UI_ELEMENTS := {
+    "Action refusée": "food-wars-022 — retour visuel sur Intention refusée",
+    "Événements": "food-wars-023 — événements aléatoires annoncés",
+    "Les deux plats": "food-wars-023 — les deux plats révélés",
+    "Détail du score": "food-wars-023 — détail du score par critère",
+    "Retour au menu": "food-wars-023 — retour au menu depuis l'écran de fin",
+}
+
+func _manual_checklists() -> String:
+    # Les blocs de vérification manuelle : « Vérification manuelle » dans les tâches,
+    # et les sections de docs/MANUAL-E2E.md recopiées par T9.
+    var out := ""
+    var lines := _plan.split("\n")
+    var inside := false
+    for line in lines:
+        var l := String(line)
+        if l.begins_with("- [ ] **Step") :
+            inside = l.contains("Vérification manuelle") or l.contains("checklist")
+        elif l.begins_with("### ") and (l.contains("Partie locale") or l.contains("Partie en réseau")):
+            inside = true
+        elif l.begins_with("## "):
+            inside = false
+        if inside:
+            out += l + "\n"
+    return out
+
+func test_chaque_element_d_interface_a_une_etape_de_verification():
+    var checklists := _manual_checklists()
+    assert_gt(checklists.length(), 500, "les checklists manuelles doivent être trouvées")
+    for element in UI_ELEMENTS:
+        assert_true(_plan.contains(element),
+            "le plan doit créer l'élément « %s » (%s)" % [element, UI_ELEMENTS[element]])
+        assert_true(checklists.contains(element),
+            "« %s » n'est vérifié nulle part : %s" % [element, UI_ELEMENTS[element]])
