@@ -3,7 +3,11 @@ config_version=5
 [application]
 config/name="Food Wars"
 config/features=PackedStringArray("4.5")
-run/main_scene=""
+run/main_scene="res://presentation/scenes/lobby.tscn"
+
+[autoload]
+; Le `*` rend l'autoload actif (instancié comme nœud), pas seulement préchargé.
+MatchSession="*res://presentation/match_session.gd"
 
 [editor_plugins]
 enabled=PackedStringArray("res://addons/gut/plugin.cfg")
