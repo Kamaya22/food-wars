@@ -1393,9 +1393,11 @@ Attendu :
    double-cliquant une entrée du catalogue restée active — ou, plus sûrement, lancer une
    fois le jeu avec `MatchSession.submit({"type": Intents.ADD_INGREDIENT, "ingredient_id": "inexistant"})`
    appelé depuis `_on_ready_pressed`. Attendu : le label sous le budget affiche
-   « Action refusée : … » avec le motif rendu par le cœur. **C'est le seul point qui
-   vérifie ce critère** : la logique est côté cœur, l'écran n'a rien de testable
-   headless ici.
+   « Action refusée : … » avec le motif rendu par le cœur. Ce point ne vérifie que le
+   RENDU : contrairement à ce que cette étape affirmait, le critère est testable headless
+   et l'est désormais (`tests/test_planning_screen.gd`, critère 5) — `GameCore._reject` →
+   `NetSession.events_produced` → `MatchSession.events_received` → label sont tous
+   synchrones, y compris le cas du double-clic refusé sur une vue en retard.
 
 - [ ] **Step 5: Commit**
 
@@ -2222,11 +2224,11 @@ git commit -m "feat(presentation): bandeaux de panne, retour au lobby, checklist
 
 Soit **48 tests neufs**, répartis par tâche : T1 +2 · T2 +3 · T3 +7 · T4 +0 · T5 +17 ·
 T6 +0 · T7 +19 · T8 +0 · T9 +0. Cumuls attendus à la fin de chaque tâche :
-**186 · 189 · 196 · 196 · 213 · 213 · 232 · 232 · 232**.
+**203 · 206 · 213 · 213 · 230 · 230 · 249 · 249 · 249**.
 
-**Total attendu en fin de plan : 232 tests Godot** (184 au départ + 48), plus les 9 tests Node du relais, inchangés.
+**Total attendu en fin de plan : 249 tests Godot** (201 au départ + 48), plus les 9 tests Node du relais, inchangés.
 
-Le point de départ est 184 et non 129 : les vérifications IVVQ ont ajouté deux fichiers
+Le point de départ est 201 et non 129 : les vérifications IVVQ ont ajouté trois fichiers
 que **le plan ne produit pas**, et dont l'effectif entre donc dans le point de départ et
 jamais dans les deltas —
 
@@ -2234,13 +2236,16 @@ jamais dans les deltas —
   hypothèses de ce plan sur `core/` et `net/`, et la couverture des critères de 022 et 023
   par les tâches qui les servent ;
 - `tests/test_lobby_scene.gd` (**16 tests**, ticket 021) : couvre le câblage des scènes du
-  lobby, que la suite headless ne touchait pas.
+  lobby, que la suite headless ne touchait pas ;
+- `tests/test_planning_screen.gd` (**17 tests**, ticket 022) : couvre la moitié ÉCRAN des
+  cinq critères de 022 — le trajet double-clic → Intention → cœur → vue → widgets, que ni
+  T5 (presenters purs) ni T6 (aucun test) ne touchaient.
 
 Ces tests doivent rester verts pendant toute l'exécution du plan — sauf ceux qui décrivent
 l'absence de `events_produced`, que la tâche T2 rend caducs et doit mettre à jour en même
 temps qu'elle ajoute le signal.
 
-> Le chiffre 184 est lui-même sous garde :
+> Le chiffre 201 est lui-même sous garde :
 > `test_les_deltas_par_tache_somment_aux_cumuls_annonces` le recalcule à partir de
 > `REFERENCE_TESTS` (129, figé) plus les tests de **tous** les fichiers listés dans
 > `VERIFICATION_TEST_FILES`, comptés à l'exécution, et exige que le plan annonce la même

@@ -32,6 +32,7 @@ const REFERENCE_TESTS := 129
 const VERIFICATION_TEST_FILES := [
     "res://tests/test_presentation_plan4_contract.gd",
     "res://tests/test_lobby_scene.gd",
+    "res://tests/test_planning_screen.gd",
 ]
 
 var _db: ContentDB
