@@ -62,9 +62,18 @@ Ce qui est déjà couvert automatiquement — et n'a donc pas à être re-vérif
 main — est le **câblage** : `tests/test_end_to_end_match.gd` joue une partie
 entière en n'actionnant que les signaux qu'émettent les vrais gestes de souris
 (`Button.pressed`, `ItemList.item_activated`, qui EST le double-clic), et injecte
-les vraies trames du relais. Ce qui reste ici est ce qu'aucun test headless ne
-peut voir : **le rendu**. Apparence du grisé, infobulles réellement affichées,
-dimensionnement, et le geste physique du double-clic.
+les vraies trames du relais.
+
+Le **geste de souris lui-même** l'est aussi, depuis la revue de 024 :
+`tests/test_food_wars_024_verification.gd` pousse de vrais `InputEventMouseButton`
+dans un viewport dimensionné à la fenêtre livrée (1152×648). C'est le moteur qui
+désigne le widget touché, donc un bouton hors écran, de taille nulle ou recouvert
+fait tomber le test — et la géométrie des cinq colonnes du planning y est mesurée,
+avec sa contre-épreuve en fenêtre étroite.
+
+Ce qui reste ici est ce qu'aucun test headless ne peut voir : **le rendu** —
+apparence du grisé, infobulles réellement affichées, lisibilité — et la
+**simultanéité réelle** entre deux fenêtres (sections B et C).
 
 ## A. Partie locale (aucun relais requis)
 

@@ -36,6 +36,7 @@ const VERIFICATION_TEST_FILES := [
     "res://tests/test_execution_screen.gd",
     "res://tests/test_judgment_screen.gd",
     "res://tests/test_end_to_end_match.gd",
+    "res://tests/test_food_wars_024_verification.gd",
 ]
 
 var _db: ContentDB
