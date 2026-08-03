@@ -560,8 +560,10 @@ func test_les_deltas_par_tache_somment_aux_cumuls_annonces():
     # food-wars-021 a ajouté un SECOND fichier, que le garde ne comptait pas.
     # On le dérive donc de tous les fichiers de vérification, pas du seul courant.
     var base := REFERENCE_TESTS + _verification_test_count()
-    assert_string_contains(_plan, "Le point de départ est %d" % base,
-        "le plan doit annoncer le même point de départ que celui qu'on mesure")
+    # Pas `assert_string_contains` : son 3e paramètre est `match_case`, pas un
+    # message — la phrase explicative y était avalée en silence.
+    assert_true(_plan.contains("Le point de départ est %d" % base),
+        "le plan doit annoncer le même point de départ que celui qu'on mesure (%d)" % base)
     var running := base
     for i in range(9):
         running += int(deltas[i])
@@ -575,7 +577,7 @@ func test_les_deltas_par_tache_somment_aux_cumuls_annonces():
 # sont racontées plus haut ; la troisième a été trouvée en revue de food-wars-024 :
 # le récapitulatif était juste, mais les neuf lignes « Expected : … N tests » des
 # tâches annonçaient encore le total d'avant, et T9 — la tâche du ticket en cours —
-# envoyait son exécutant vérifier 305 là où la suite en rend 323. Le garde ne lisait
+# envoyait son exécutant vérifier 305 là où la suite en rend 325. Le garde ne lisait
 # que `Le point de départ est` et les cumuls, donc il n'a rien vu.
 #
 # Le principe est le même qu'ailleurs ici : aucun chiffre écrit à la main dans le
@@ -607,12 +609,25 @@ func test_chaque_tache_annonce_le_meme_total_que_les_cumuls():
                 % [n, m.get_string(1), n, int(cumuls[n - 1])])
 
 func test_le_point_de_depart_est_annonce_du_meme_chiffre_partout():
-    # Il est écrit deux fois : en clair, puis dans le paragraphe qui explique le
-    # garde. Les deux doivent suivre la mesure, pas seulement la première.
+    # Le point de départ est écrit TROIS fois : dans les contraintes d'entrée, en
+    # clair au récapitulatif, puis dans le paragraphe qui décrit ce garde-ci. Les
+    # trois doivent suivre la mesure.
+    #
+    # La première version de ce test n'en couvrait que deux et s'appelait pourtant
+    # déjà « partout » — la vérification de 024 a trouvé le troisième site resté à
+    # 184 pendant que les deux autres passaient à 273, c'est-à-dire exactement la
+    # dérive que ce test prétendait clore. `git show 7f2a9c5` montre que les trois
+    # étaient maintenus ensemble au réalignement précédent.
     var base := REFERENCE_TESTS + _verification_test_count()
-    assert_string_contains(_plan, "Le point de départ est %d" % base)
-    assert_string_contains(_plan, "Le chiffre %d est lui-même sous garde" % base,
-        "le paragraphe du garde doit citer le même point de départ que la mesure")
+    # `assert_string_contains` prend (text, search, match_case) : son 3e paramètre
+    # n'est PAS un message. Y passer une phrase la perd et force match_case à une
+    # valeur fortuite — d'où `assert_true`, qui accepte un vrai message.
+    assert_true(_plan.contains("Le point de départ est %d" % base),
+        "le récapitulatif doit annoncer le point de départ mesuré (%d)" % base)
+    assert_true(_plan.contains("Le chiffre %d est lui-même sous garde" % base),
+        "le paragraphe du garde doit citer le même point de départ que la mesure (%d)" % base)
+    assert_true(_plan.contains("les %d tests Godot existants restent verts" % base),
+        "les contraintes d'entrée du plan doivent citer le même point de départ (%d)" % base)
 
 # Compte les tests de TOUS les fichiers de vérification, à l'exécution, en lisant
 # leur source. On ne passe pas par get_method_list() : il ne voit que le script
