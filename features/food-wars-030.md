@@ -1,0 +1,100 @@
+---
+id: food-wars-030
+title: "La vue sérialisée perd l'ordre des joueurs : la cible d'une carte n'est pas dérivable côté invité"
+type: bug
+status: backlog
+priority: medium
+tags: [reseau, presentation, coeur, serialisation]
+project: food-wars
+created: 2026-08-02
+updated: 2026-08-02
+due: null
+depends_on: [food-wars-023]
+---
+
+## Context
+
+Relevé en revue de `food-wars-023`, en instruisant une question posée au relecteur :
+*l'hypothèse d'ordre sur laquelle repose `PlanningPresenter._target_of` survit-elle
+au trajet réseau ?* Elle n'y survit pas.
+
+`GameCore.get_view` construit `opponents` en parcourant `state.player_order`, et les
+dictionnaires Godot conservent leur ordre d'insertion. Chez l'hôte, la première clé
+de `opponents` est donc bien le premier joueur de la table.
+
+Chez l'invité, la vue traverse `Protocol.serialize` / `deserialize`, c'est-à-dire
+`JSON.stringify` / `JSON.parse`. **`JSON.parse` rend les clés triées
+alphabétiquement.** Vérifié à l'exécution sur une table `["p0", "zz", "aa"]` :
+
+| | ordre de `opponents` |
+|---|---|
+| chez l'hôte (`get_view`) | `["zz", "aa"]` |
+| chez l'invité (après JSON) | `["aa", "zz"]` |
+
+Conséquence : à partir de **trois joueurs**, la vue de l'invité ne contient plus
+l'information nécessaire pour désigner la cible que `CardResolver.target_id`
+choisira. Aucun choix fait dans `_target_of` ne peut être juste des deux côtés —
+trier est juste chez l'invité et faux chez l'hôte, ne pas trier fait exactement
+l'inverse. Les deux versions ont existé dans le dépôt, chacune corrigeant un côté et
+cassant l'autre.
+
+**Sans effet sur le jeu tel qu'il est livré** : les parties sont en 1v1
+(`["local", "dummy"]` ou `["host", "guest"]`), et avec un adversaire unique tout
+choix le désigne. Le verdict du presenter n'est de plus qu'un indice d'affichage —
+l'hôte reste autoritaire et refuse une carte injouable. C'est donc un défaut de
+robustesse, pas un défaut visible.
+
+La portée dépasse la désignation de cible : **toute** logique de présentation qui
+s'appuierait sur l'ordre des clés d'un dictionnaire de la vue est fausse côté
+invité. `ExecutionPresenter.opponent_rows` et `JudgmentPresenter._opponent_dish`
+suivent la même convention et ont le même angle mort.
+
+## Acceptance criteria
+
+- [ ] La vue porte l'ordre des joueurs explicitement, sous une forme qui survit à
+      JSON — un `Array` (l'ordre d'un `Array` est préservé, contrairement aux clés
+      d'un `Dictionary`)
+- [ ] `PlanningPresenter._target_of` s'en sert et rend le même verdict que
+      `CardResolver.target_id` chez l'hôte **comme** chez l'invité, à trois joueurs
+- [ ] `ExecutionPresenter.opponent_rows` et `JudgmentPresenter._opponent_dish`
+      utilisent la même source d'ordre
+- [ ] `tests/test_card_playability_equivalence.gd::test_limite_connue_la_vue_serialisee_perd_l_ordre_des_joueurs`
+      est **supprimé** : il documente la limite que ce ticket lève, et il échouera
+      une fois la correction faite — c'est voulu
+
+## Notes
+
+La correction la moins chère est d'ajouter `player_order` au dictionnaire rendu par
+`GameCore.get_view`. Ce n'est pas une information secrète : les deux joueurs savent
+qui est à la table, et `_public_view` laisse déjà passer bien davantage.
+
+**Mais cela modifie `core/`**, ce que la contrainte globale du plan 4 interdit. Le
+plan est terminé quand ce ticket sera pris, donc la contrainte ne s'applique plus
+telle quelle — mais la règle de fond, elle, tient toujours : la modification doit
+rester du **transport de données**. Ajouter un champ à la vue ne fait pas connaître
+le rendu au cœur ; ce serait le cas si l'on y ajoutait une notion d'écran, de
+sélection ou de joueur « local ». À vérifier en revue.
+
+Alternative si l'on refuse de toucher `core/` : reconstruire l'ordre côté réseau
+dans `Reconciler`, à partir d'un champ ajouté au message de `Protocol` plutôt qu'à
+la vue. Plus de pièces, mais `core/` reste intact.
+
+## Ajout — relevé en revue de `food-wars-023`
+
+**Les commentaires aussi, pas seulement le code.** Après le commit `de31030`, seul
+`planning_presenter.gd` porte le bloc `LIMITE CONNUE`. Trois autres endroits
+affirment encore l'invariant réfuté, sans renvoi ni nuance :
+
+- `execution_presenter.gd:28` — « Ordre d'insertion = ordre de la table, celui que
+  get_view a suivi. »
+- `judgment_presenter.gd:7-11` — « on suit l'ordre d'insertion des dictionnaires, qui
+  est celui de `player_order` […] Jamais de tri alphabétique »
+- `judgment_presenter.gd:78-79` — « c'est l'adversaire assis en premier à la table »
+
+Les trois sont faux chez l'invité. Un lecteur d'`execution_presenter.gd` croira
+l'invariant garanti — c'est précisément le commentaire qui ment plus tard.
+
+Note secondaire : `JudgmentPresenter.verdict_lines` lit `result.scores.keys()`, elles
+aussi triées chez l'invité. Sans conséquence, le joueur local étant repoussé en tête
+de toute façon — mais à traiter dans la même passe pour que la règle soit vraie
+partout où elle est écrite.

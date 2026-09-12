@@ -1,0 +1,11 @@
+id: food-wars
+name: Food Wars
+description: Jeu de duel culinaire 1v1 en ligne (Godot 4.5 / GDScript) — cœur de jeu pur et déterministe, relais WebSocket Node, autorité chez l'hôte. La couche de présentation reste à construire.
+color: "#e0533d"
+# status_columns:            # optional — omit to use the global default
+#   - backlog
+#   - in-progress
+#   - testing
+#   - blocked
+#   - review
+#   - done
