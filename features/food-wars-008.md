@@ -6,6 +6,7 @@ status: done
 priority: high
 tags: [core, cards, effects]
 project: food-wars
+milestone: M2
 created: 2026-07-19
 updated: 2026-07-19
 due: null

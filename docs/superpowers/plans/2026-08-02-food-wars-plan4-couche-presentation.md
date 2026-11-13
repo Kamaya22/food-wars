@@ -1,3 +1,17 @@
+---
+type: plan
+date: 2026-08-02
+milestone: [M5]
+aliases: [Plan 4]
+tags: [food-wars/plan]
+spec: "[[2026-08-02-food-wars-presentation-design]]"
+features:
+  - "[[food-wars-020]]"
+  - "[[food-wars-021]]"
+  - "[[food-wars-022]]"
+  - "[[food-wars-023]]"
+  - "[[food-wars-024]]"
+---
 # Plan 4 — Couche de présentation Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.

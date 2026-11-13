@@ -1,3 +1,13 @@
+---
+type: guide
+milestone: [M4, M5]
+aliases: [Checklist E2E manuelle]
+tags: [food-wars/guide]
+related:
+  - "[[relay/README]]"
+  - "[[food-wars-019]]"
+  - "[[food-wars-024]]"
+---
 # Food Wars — Smoke-test E2E manuel (transport réseau réel)
 
 Vérifie le chemin socket réel que GUT ne couvre pas (`WebSocketPeer` +

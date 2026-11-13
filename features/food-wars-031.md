@@ -6,6 +6,7 @@ status: backlog
 priority: low
 tags: [presentation, reseau, fuite-memoire]
 project: food-wars
+milestone: M5
 created: '2026-08-02'
 updated: '2026-08-02'
 due: null

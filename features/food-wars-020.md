@@ -6,6 +6,7 @@ status: done
 priority: high
 tags: [presentation, design, godot]
 project: food-wars
+milestone: M5
 created: 2026-07-29
 updated: 2026-08-02
 due: null

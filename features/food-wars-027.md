@@ -6,6 +6,7 @@ status: backlog
 priority: low
 tags: [presentation, planning, godot]
 project: food-wars
+milestone: M5
 created: '2026-08-02'
 updated: '2026-08-02'
 due: null

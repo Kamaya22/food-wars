@@ -6,6 +6,7 @@ status: done
 priority: critical
 tags: [presentation, e2e, milestone]
 project: food-wars
+milestone: M5
 created: 2026-07-29
 updated: 2026-08-03
 due: null

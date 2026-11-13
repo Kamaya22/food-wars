@@ -6,6 +6,7 @@ status: done
 priority: high
 tags: [net, client, reconciliation]
 project: food-wars
+milestone: M3
 created: 2026-07-23
 updated: 2026-07-23
 due: null

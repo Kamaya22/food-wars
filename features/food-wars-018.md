@@ -6,6 +6,7 @@ status: done
 priority: critical
 tags: [net, transport, websocket]
 project: food-wars
+milestone: M4
 created: 2026-07-23
 updated: 2026-07-29
 due: null

@@ -6,6 +6,7 @@ status: done
 priority: high
 tags: [setup, gut, headless]
 project: food-wars
+milestone: M1
 created: 2026-07-19
 updated: 2026-07-19
 due: null

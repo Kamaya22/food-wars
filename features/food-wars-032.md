@@ -6,6 +6,7 @@ status: backlog
 priority: low
 tags: [tests, gut, outillage]
 project: food-wars
+milestone: M5
 created: '2026-08-03'
 updated: '2026-08-03'
 due: null

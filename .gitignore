@@ -27,3 +27,10 @@ Thumbs.db
 
 # Outils dev non versionnés (installés localement, voir task-1-brief.md)
 addons/gut/
+
+# Obsidian : la config du coffre (dossiers exclus, réglages des plugins) est versionnée,
+# pas l'état local de l'éditeur ni le code des plugins (chacun les installe)
+.obsidian/workspace*.json
+.obsidian/cache
+.obsidian/plugins/*/*
+!.obsidian/plugins/*/data.json

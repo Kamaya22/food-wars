@@ -1,3 +1,15 @@
+---
+type: spec
+date: 2026-07-23
+milestone: [M4]
+aliases: [Spec transport réel]
+tags: [food-wars/spec]
+plans:
+  - "[[2026-07-23-food-wars-plan3bis-transport-reel]]"
+related:
+  - "[[2026-07-19-food-wars-architecture-design]]"
+  - "[[2026-07-23-food-wars-networking-design]]"
+---
 # Food Wars — Plan 3-bis : Transport réseau réel (relais + WebSocket) — Design
 
 **Date** : 2026-07-23

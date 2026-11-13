@@ -6,6 +6,7 @@ status: done
 priority: critical
 tags: [core, gamecore, anti-cheat, integration]
 project: food-wars
+milestone: M2
 created: 2026-07-19
 updated: 2026-07-20
 due: null

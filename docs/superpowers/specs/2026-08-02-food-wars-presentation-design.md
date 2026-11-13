@@ -1,3 +1,14 @@
+---
+type: spec
+date: 2026-08-02
+milestone: [M5]
+aliases: [Spec présentation]
+tags: [food-wars/spec]
+plans:
+  - "[[2026-08-02-food-wars-plan4-couche-presentation]]"
+related:
+  - "[[2026-07-19-food-wars-architecture-design]]"
+---
 # Food Wars — Plan 4 : Couche de présentation — Design
 
 **Date** : 2026-08-02

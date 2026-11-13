@@ -1,3 +1,13 @@
+---
+type: guide
+milestone: [M4]
+aliases: [Relais WebSocket]
+tags: [food-wars/guide]
+related:
+  - "[[food-wars-016]]"
+  - "[[food-wars-017]]"
+  - "[[2026-07-23-food-wars-networking-realtransport-design]]"
+---
 # Food Wars — Relais WebSocket
 
 Routeur de matchmaking sans logique de jeu : apparie deux joueurs dans une room

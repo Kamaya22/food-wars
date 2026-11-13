@@ -1,3 +1,14 @@
+---
+type: spec
+date: 2026-07-23
+milestone: [M3]
+aliases: [Spec réseau]
+tags: [food-wars/spec]
+plans:
+  - "[[2026-07-23-food-wars-plan3-reseau-couche-moteur]]"
+related:
+  - "[[2026-07-19-food-wars-architecture-design]]"
+---
 # Food Wars — Plan 3 : Réseau (couche moteur) — Design
 
 **Date** : 2026-07-23
