@@ -2,7 +2,7 @@
 id: food-wars-032
 title: 'assert_string_contains : cinq appels passent leur message explicatif dans le paramètre match_case'
 type: bug
-status: testing
+status: review
 priority: low
 tags: [tests, gut, outillage]
 project: food-wars
@@ -182,3 +182,8 @@ retour :
 (= `ls tests/test_*.gd`), 426 tests, 423 verts, 0 échec, 3 en attente
 (avant : Scripts 51, 422 tests, 419 verts, 3 en attente). Aucun code de
 production touché.
+
+## Vérification
+
+Vérification IVVQ regroupée en fin de lot (run backlog du 2026-12-15) : le ticket
+passe directement en revue de code.
