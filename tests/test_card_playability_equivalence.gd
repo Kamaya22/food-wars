@@ -69,7 +69,7 @@ func test_carte_globale_en_execution():
 #
 #   CardResolver.target_id       → premier de `state.player_order` qui n'est pas le
 #                                  lanceur (core/systems/card_resolver.gd:7)
-#   PlanningPresenter._target_of → première clé de `view.opponents`
+#   PlanningPresenter._target_of → premier adversaire selon `view.player_order`
 #
 # L'ordre des joueurs est celui de la table, il n'a aucune raison d'être alphabétique.
 # On le choisit donc ici à contre-emploi de l'alphabet : si le presenter triait ses
@@ -122,6 +122,8 @@ func _guest_view_of(state: GameState, viewer: String) -> Dictionary:
 func test_equivalence_tient_a_travers_le_reseau_en_1v1():
     # La configuration réellement livrée : deux joueurs. C'est le cas qui doit être
     # juste, et il l'est — avec un seul adversaire, tout choix le désigne.
+    # Au-delà de deux joueurs, l'équivalence à travers le réseau est gardée par
+    # tests/test_food_wars_030_ordre_joueurs.gd.
     var state := GameCore.start_match(_db, _db.match_config, 5, ["host", "guest"])
     state.phase = GameState.Phase.EXECUTION
     state.players["host"].timeline = ["cuire"]
@@ -132,25 +134,3 @@ func test_equivalence_tient_a_travers_le_reseau_en_1v1():
     assert_eq(bool(actual["ok"]), bool(expected["ok"]),
         "vue reçue par l'invité : verdict presenter ≠ verdict cœur")
     assert_true(bool(expected["ok"]), "prémisse : l'hôte cuit, la carte est jouable")
-
-func test_limite_connue_la_vue_serialisee_perd_l_ordre_des_joueurs():
-    # CE TEST DOCUMENTE UN DÉFAUT, il ne le corrige pas — voir food-wars-030.
-    #
-    # `JSON.parse` rend les clés d'un dictionnaire triées alphabétiquement : l'ordre
-    # d'insertion de `opponents`, qui est celui de `player_order` chez l'hôte, est
-    # détruit sur le fil. À trois joueurs ou plus, la vue de l'invité ne contient donc
-    # PLUS l'information nécessaire pour désigner la cible que le cœur désignera.
-    #
-    # Aucun choix de `_target_of` ne peut être juste des deux côtés : trier était juste
-    # chez l'invité et faux chez l'hôte, ne pas trier fait l'inverse. Il faut que la vue
-    # porte l'ordre de la table.
-    #
-    # Quand food-wars-030 sera fait, ce test ÉCHOUERA. C'est voulu : il faudra le
-    # supprimer, et l'échec est le rappel que la limite n'existe plus.
-    var state := GameCore.start_match(_db, _db.match_config, 5, ["p0", "zz", "aa"])
-    var local_order: Array = (GameCore.get_view(_db, state, "p0")["opponents"] as Dictionary).keys()
-    var guest_order: Array = (_guest_view_of(state, "p0")["opponents"] as Dictionary).keys()
-    assert_eq(local_order, ["zz", "aa"], "chez l'hôte, l'ordre est celui de la table")
-    assert_eq(guest_order, ["aa", "zz"], "sur le fil, JSON le remplace par l'ordre alphabétique")
-    assert_ne(guest_order, local_order,
-        "tant que ce test passe, la cible n'est pas dérivable de la vue de l'invité")

@@ -27,10 +27,11 @@ static func timeline_progress(db: ContentDB, view: Dictionary) -> Array:
 static func opponent_rows(db: ContentDB, view: Dictionary) -> Array:
     var opponents: Dictionary = view.get("opponents", {})
     var rows: Array = []
-    # Ordre d'insertion = ordre de la table, celui que get_view a suivi. Pas de tri :
-    # l'ordre des joueurs n'est pas alphabétique, et le mélanger ici ferait mentir les
-    # lignes affichées sur qui joue à quelle place.
-    for id in opponents.keys():
+    # Ordre de la table, lu dans view.player_order (PlanningPresenter.opponent_ids).
+    # Pas l'ordre des clés de `opponents` : JSON les trie chez l'invité
+    # (food-wars-030). Pas de tri non plus : l'ordre des joueurs n'est pas
+    # alphabétique, et le mélanger ferait mentir les lignes sur qui joue à quelle place.
+    for id in PlanningPresenter.opponent_ids(view):
         var o: Dictionary = opponents[id]
         rows.append({
             "id": String(id),

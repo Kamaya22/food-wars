@@ -188,4 +188,8 @@ static func get_view(db: ContentDB, state: GameState, viewer_id: String) -> Dict
         "result": state.result.duplicate(),
         "you": _self_view(db, state.players[viewer_id]),
         "opponents": opponents,
+        # Ordre de la table, lecteur compris : information publique, transportée telle
+        # quelle. Un Array, parce que JSON (côté invité) préserve l'ordre d'un Array
+        # mais trie les clés d'un Dictionary — `opponents` y perd l'ordre de la table.
+        "player_order": state.player_order.duplicate(),
     }

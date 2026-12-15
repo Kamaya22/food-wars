@@ -4,11 +4,12 @@ extends RefCounted
 # La vue ne porte pas l'identité de son lecteur (you / opponents sont relatifs) :
 # le local_id vient de MatchSession.local_id().
 #
-# Convention d'ordre, valable dans tout ce fichier : on suit l'ordre d'insertion des
-# dictionnaires, qui est celui de `player_order` — `get_view` et `enter_judgment` le
-# parcourent tous deux pour construire `opponents` et `result.scores`. Jamais de tri
-# alphabétique : l'ordre de la table n'a aucune raison de l'être, et trier a déjà
-# produit un bug de désignation de cible dans PlanningPresenter (food-wars-022).
+# Convention d'ordre, valable dans tout ce fichier : l'ordre des joueurs est celui de
+# la table, lu dans `view.player_order` via PlanningPresenter.in_table_order. Jamais
+# l'ordre des clés de `opponents` ou de `result.scores` : vrai chez l'hôte, il est
+# trié alphabétiquement chez l'invité, la vue ayant traversé JSON (food-wars-030).
+# Jamais de tri alphabétique non plus : l'ordre de la table n'a aucune raison de
+# l'être, et trier a déjà produit un bug de désignation de cible (food-wars-022).
 
 static func outcome_text(view: Dictionary, local_id: String) -> String:
     var result: Dictionary = view.get("result", {})
@@ -22,7 +23,7 @@ static func outcome_text(view: Dictionary, local_id: String) -> String:
 static func verdict_lines(view: Dictionary, local_id: String) -> Array:
     var result: Dictionary = view.get("result", {})
     var scores: Dictionary = result.get("scores", {})
-    var ids: Array = scores.keys()
+    var ids: Array = PlanningPresenter.in_table_order(view, scores.keys())
     # Le joueur local passe en tête quelle que soit sa place à la table : c'est sa
     # ligne qu'il cherche en premier.
     if ids.has(local_id):
@@ -76,10 +77,11 @@ static func score_breakdown(db: ContentDB, view: Dictionary) -> Array:
     return rows
 
 # 1v1 : `opponents` n'a qu'une entrée. À plus de deux joueurs, c'est l'adversaire
-# assis en premier à la table — le même que celui que vise une carte contextuelle.
+# assis en premier à la table selon `view.player_order` — le même que celui que vise
+# une carte contextuelle, chez l'hôte comme chez l'invité.
 static func _opponent_dish(view: Dictionary) -> Dictionary:
     var opponents: Dictionary = view.get("opponents", {})
-    var ids: Array = opponents.keys()
+    var ids: Array = PlanningPresenter.opponent_ids(view)
     if ids.is_empty():
         return {}
     return (opponents[ids[0]] as Dictionary).get("dish", {})
