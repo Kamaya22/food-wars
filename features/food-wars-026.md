@@ -2,7 +2,7 @@
 id: food-wars-026
 title: "Code de room sensible à la casse : saisi en minuscules, il est refusé"
 type: bug
-status: testing
+status: review
 priority: medium
 tags: [presentation, lobby, relais, ergonomie]
 project: food-wars
@@ -70,3 +70,8 @@ retrouve par `Map.get(code)` exact : `wok7` ne désignait aucune room.
   `unknown_code`.
 
 Suites : Godot 378 tests, 375 verts, 0 échec, 3 en attente ; relais 11/11.
+
+## Vérification
+
+Vérification IVVQ regroupée en fin de lot (run backlog du 2026-12-15) : le ticket
+passe directement en revue de code.
