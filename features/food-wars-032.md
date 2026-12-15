@@ -187,3 +187,12 @@ production touché.
 
 Vérification IVVQ regroupée en fin de lot (run backlog du 2026-12-15) : le ticket
 passe directement en revue de code.
+
+## Vérification IVVQ groupée (2026-12-15)
+
+Verdict : **validé, reste `done`**. Branche `verif/backlog-2026-12-15` (depuis `master` à `c7ccf70`).
+
+- Garde statique `test_food_wars_032_garde_assertions.gd` vert sur les 57 fichiers de tests, y compris les deux nouveaux de cette vérification (aucun `assert_string_contains` à trois arguments ; les messages passent par `assert_true(x.contains(y), "…, vu : %s" % x)`).
+- Aucun compte du plan ne bouge : `test_presentation_plan4_contract.gd` vert (les nouveaux fichiers ne sont pas dans `VERIFICATION_TEST_FILES`).
+
+Suite complète : 3 passages sans contenu compilé (Scripts 57 = `ls tests/test_*.gd`, 461 tests, 458 réussis, 0 échec, 3 en attente) ; 1 passage avec contenu compilé (461/461) ; relais 11/11.

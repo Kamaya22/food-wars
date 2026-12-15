@@ -157,3 +157,13 @@ Verdict : **validé → done**. Revue de `git diff master...HEAD` (HEAD `4a9dada
   `poll()`, acceptable.
 - Orphelins GUT dans le test hôte (écrans libérés par `queue_free`), motif déjà présent
   dans 024 et 029.
+
+## Vérification IVVQ groupée (2026-12-15)
+
+Verdict : **validé, reste `done`**. Branche `verif/backlog-2026-12-15` (depuis `master` à `c7ccf70`).
+
+- Trou de revue comblé : socket OUVERT, appariement livré par la vraie boucle `poll()`, puis le relais raccroche (`tests/test_verification_lot_2026_12_15.gd`, hôte et invité) → `relay_lost`, « Connexion au relais perdue. », ni fenêtre de 30 s ni « L'hôte a quitté ».
+- En pleine partie réseau réelle (`tests/test_verification_lot_2026_12_15_integration.gd`) : le relais tombe pendant l'exécution, les deux côtés finissent en `relay_lost`, texte affiché chez l'invité puis (autre test) chez l'hôte.
+- Mutation (transport d'avant le correctif) : 3 tests de vérification et 2 d'intégration tombent (`peer_lost` / `host_disconnected`).
+
+Suite complète : 3 passages sans contenu compilé (Scripts 57 = `ls tests/test_*.gd`, 461 tests, 458 réussis, 0 échec, 3 en attente) ; 1 passage avec contenu compilé (461/461) ; relais 11/11.

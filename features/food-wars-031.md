@@ -169,3 +169,12 @@ Suite complète : Scripts 51, 422 tests, 419 réussis, 0 échec, 3 en attente.
 
 Vérification IVVQ regroupée en fin de lot (run backlog du 2026-12-15) : le ticket
 passe directement en revue de code.
+
+## Vérification IVVQ groupée (2026-12-15)
+
+Verdict : **validé, reste `done`**. Branche `verif/backlog-2026-12-15` (depuis `master` à `c7ccf70`).
+
+- Le relecteur n'avait pas noté de trou au-delà du double-clic du lobby. Contre-épreuve sur `master` intégré : `leave()` retiré de `start_local()` → 5 des 13 tests de `test_food_wars_031_table_rase_locale.gd` tombent.
+- Croisement (`tests/test_verification_lot_2026_12_15_integration.gd`) : après une partie relais, « Retour au menu » puis « Partie locale » : l'ancien `WebSocketTransport` est relâché (`weakref` nul) et la nouvelle partie n'hérite pas de l'état « terminée ».
+
+Suite complète : 3 passages sans contenu compilé (Scripts 57 = `ls tests/test_*.gd`, 461 tests, 458 réussis, 0 échec, 3 en attente) ; 1 passage avec contenu compilé (461/461) ; relais 11/11.

@@ -124,3 +124,13 @@ Scripts 49, 401 tests, 398 réussis, 0 échec, 3 en attente.
 
 Vérification IVVQ regroupée en fin de lot (run backlog du 2026-12-15) : le ticket
 passe directement en revue de code.
+
+## Vérification IVVQ groupée (2026-12-15)
+
+Verdict : **validé, reste `done`**. Branche `verif/backlog-2026-12-15` (depuis `master` à `c7ccf70`).
+
+- Trou de revue comblé : trajet réseau de l'invité (`tests/test_verification_lot_2026_12_15_integration.gd`). Refus revenu de l'hôte par le fil, conservé tant que l'état ne bouge pas, effacé après une action valide faite par un vrai clic sur le catalogue.
+- Aggravant (refus diffusé aux deux pairs) : l'hôte innocent affiche le refus de l'invité, puis en est délivré dès que l'invité joue un coup valide.
+- Mutation (effacement retiré de `refresh`) : 2 tests d'intégration tombent.
+
+Suite complète : 3 passages sans contenu compilé (Scripts 57 = `ls tests/test_*.gd`, 461 tests, 458 réussis, 0 échec, 3 en attente) ; 1 passage avec contenu compilé (461/461) ; relais 11/11.

@@ -149,3 +149,13 @@ Avant correction : 6 échecs sur 8. Après : suite complète 50 scripts, 409 tes
 
 Vérification IVVQ regroupée en fin de lot (run backlog du 2026-12-15) : le ticket
 passe directement en revue de code.
+
+## Vérification IVVQ groupée (2026-12-15)
+
+Verdict : **validé, reste `done`**. Branche `verif/backlog-2026-12-15` (depuis `master` à `c7ccf70`).
+
+- Trou de revue comblé : l'ordre de diffusion n'est plus recopié à la main ; c'est la vraie `NetSession` de l'hôte qui diffuse sur de vrais sockets (`tests/test_verification_lot_2026_12_15_integration.gd`). Annonce en planning chez l'invité (une seule ligne, pas de doublon), reçue aussi par l'hôte ; événement du tick PLANNING → EXÉCUTION lisible sur l'écran d'exécution de l'invité ; annonce côté hôte (UI hôte).
+- « Retour au menu » puis nouvelle partie : après une partie réseau terminée (relais perdu), « Retour au menu » → nouveau lobby → « Partie locale » ; l'ancienne coquille est détruite et l'événement n'est annoncé qu'une fois dans la nouvelle partie.
+- Mutation (relais de la coquille vers le nouvel écran retiré) : le test tombe.
+
+Suite complète : 3 passages sans contenu compilé (Scripts 57 = `ls tests/test_*.gd`, 461 tests, 458 réussis, 0 échec, 3 en attente) ; 1 passage avec contenu compilé (461/461) ; relais 11/11.
