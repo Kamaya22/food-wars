@@ -16,6 +16,11 @@ static func _sorted_ids(d: Dictionary) -> Array:
     ids.sort()
     return ids
 
+# Libellé de repli d'un id présent dans la vue mais absent de la ContentDB locale
+# (food-wars-028 : contenus désaccordés entre hôte et invité).
+static func unknown_label(id) -> String:
+    return "%s (inconnu)" % String(id)
+
 static func budget_text(view: Dictionary) -> String:
     return "Budget restant : %d" % int(_you(view).get("budget_left", 0))
 
@@ -39,8 +44,16 @@ static func chosen_ingredients(db: ContentDB, view: Dictionary) -> Array:
     var rows: Array = []
     var ids: Array = _you(view).get("ingredients", [])
     for i in range(ids.size()):
+        # Liste positionnelle : l'écran renvoie la position cliquée dans
+        # REMOVE_INGREDIENT. Un id inconnu garde donc sa ligne (libellé de repli) ;
+        # la sauter décalerait les suivantes et ferait retirer le mauvais ingrédient.
+        if not db.ingredients.has(ids[i]):
+            rows.append({"index": i, "id": String(ids[i]), "name": unknown_label(ids[i]),
+                "cost": 0, "known": false})
+            continue
         var ing: IngredientRes = db.ingredients[ids[i]]
-        rows.append({"index": i, "id": ing.id, "name": ing.display_name, "cost": ing.cost})
+        rows.append({"index": i, "id": ing.id, "name": ing.display_name, "cost": ing.cost,
+            "known": true})
     return rows
 
 static func action_catalog(db: ContentDB, view: Dictionary) -> Array:
@@ -56,8 +69,13 @@ static func timeline_rows(db: ContentDB, view: Dictionary) -> Array:
     var rows: Array = []
     var ids: Array = _you(view).get("timeline", [])
     for i in range(ids.size()):
+        # Même raison que chosen_ingredients : REMOVE_ACTION porte une position.
+        if not db.actions.has(ids[i]):
+            rows.append({"index": i, "id": String(ids[i]), "name": unknown_label(ids[i]),
+                "known": false})
+            continue
         var act: ActionRes = db.actions[ids[i]]
-        rows.append({"index": i, "id": act.id, "name": act.display_name})
+        rows.append({"index": i, "id": act.id, "name": act.display_name, "known": true})
     return rows
 
 static func dish_rows(view: Dictionary) -> Array:
@@ -119,6 +137,8 @@ static func _current_action(player_view: Dictionary) -> String:
 static func hand_rows(db: ContentDB, view: Dictionary) -> Array:
     var rows: Array = []
     for card_id in _you(view).get("hand", []):
+        # Ici on ignore la carte inconnue : l'écran renvoie un card_id, pas une
+        # position, donc sauter une ligne ne fait viser aucune autre carte.
         if not db.cards.has(card_id):
             continue
         var card: CardRes = db.cards[card_id]

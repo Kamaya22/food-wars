@@ -2,13 +2,13 @@
 id: food-wars-028
 title: "Accès non gardés dans PlanningPresenter : un id de contenu inconnu plante l'écran"
 type: bug
-status: backlog
+status: testing
 priority: medium
 tags: [presentation, planning, contenu, robustesse]
 project: food-wars
 milestone: M5
 created: 2026-08-02
-updated: 2026-08-02
+updated: '2026-12-15'
 due: null
 depends_on: [food-wars-022]
 ---
@@ -38,11 +38,11 @@ démarrage ; ici, elle est pleine mais désaccordée avec celle du pair.
 
 ## Acceptance criteria
 
-- [ ] `chosen_ingredients` et `timeline_rows` gardent leurs accès comme le fait déjà
+- [x] `chosen_ingredients` et `timeline_rows` gardent leurs accès comme le fait déjà
       `hand_rows`, et l'écran survit à un id inconnu
-- [ ] Le comportement retenu sur id inconnu est explicite et testé — ignorer la ligne
+- [x] Le comportement retenu sur id inconnu est explicite et testé — ignorer la ligne
       ou afficher un libellé de repli, mais pas planter
-- [ ] Un test encode le cas, en construisant une vue portant un id absent de la db
+- [x] Un test encode le cas, en construisant une vue portant un id absent de la db
 
 ## Notes
 
@@ -53,3 +53,56 @@ Si les deux diffèrent, le client grise mal. La conséquence reste bénigne — 
 autoritaire et refuse de toute façon — et le choix a été assumé pour ne pas modifier
 `core/`. L'alternative propre serait d'exposer `config` dans `get_view`, ce qui touche
 `core/` et demande donc une décision, pas une correction silencieuse.
+
+## Correction (2026-12-15)
+
+**Cause racine.** `chosen_ingredients` et `timeline_rows` indexaient
+`db.ingredients[id]` / `db.actions[id]` sans `has()`. Le même motif existait dans
+`ExecutionPresenter` (`timeline_progress` et `_action_names`, qui sert
+`opponent_rows`) : un id d'action inconnu plantait aussi l'écran d'exécution.
+`JudgmentPresenter.score_breakdown` n'est pas concerné : il itère sur les clés de
+`db.criteria` elle-même, jamais sur des ids venus de la vue.
+
+**Comportement retenu sur id inconnu.** Il dépend de ce que l'écran renvoie :
+
+- listes **positionnelles** (ingrédients choisis, timeline, progression
+  d'exécution, timeline adverse) : **libellé de repli** `"<id> (inconnu)"`
+  (`PlanningPresenter.unknown_label`), coût affiché à 0, champ `known: false`.
+  La ligne n'est jamais sautée : `planning_screen.gd` passe la *position* de l'item
+  cliqué à `remove_ingredient` / `remove_action`, et `exec_index` est une position
+  dans la timeline. Sauter une ligne décalerait toutes les suivantes, et le joueur
+  retirerait le mauvais créneau (ou verrait le curseur sur la mauvaise étape) ;
+- **main** (`hand_rows`) : on **ignore** la carte, comme avant. L'écran renvoie un
+  `card_id`, pas une position : sauter une carte ne fait viser aucune autre carte.
+  Ce choix est désormais commenté dans le code.
+
+Aucune action du joueur ne peut donc viser un autre créneau que celui affiché.
+
+**Fichiers.** `presentation/view_models/planning_presenter.gd`,
+`presentation/view_models/execution_presenter.gd`. `core/` n'est pas modifié.
+
+**Tests.** `tests/test_food_wars_028_ids_inconnus.gd` (7 tests) : vues construites
+à la main avec un id d'ingrédient et un id d'action absents de la db, pour
+`chosen_ingredients`, `timeline_rows` (dont l'alignement position → index de
+`remove_action`), `hand_rows` (carte ignorée), `timeline_progress` (curseur aligné)
+et `opponent_rows` (repli à sa place). Avant correction : 5 échecs par erreur
+runtime « Invalid access to property or key ». Après : suite complète 385 tests,
+382 passent, 0 échec, 3 en attente (content.json non généré).
+
+### Point ouvert : bornes de partie lues dans la db locale
+
+`PlanningPresenter` lit `ingredients_per_player_max` et `timeline_actions_max` dans
+`db.match_config` local, alors que le cœur applique `state.config` (snapshot de
+l'hôte). Non corrigé ici, car la correction propre touche `core/`.
+
+- **Option A : statu quo.** Aucun changement de `core/`. En cas de désaccord, le
+  client grise mal un bouton, mais l'hôte reste autoritaire et refuse l'intention.
+  Conséquence bénigne, mais silencieuse.
+- **Option B : exposer `config` (ou seulement les bornes) dans
+  `GameCore.get_view`.** Le client grise selon les règles réellement appliquées.
+  Coût : la vue grossit, `ViewSignature` et les tests de vue sont à ajuster, et
+  `core/` est modifié.
+
+**Recommandation : option B, limitée aux deux bornes utiles**, idéalement avec le
+futur handshake de version de contenu dans `net/protocol.gd`, qui traiterait aussi
+la cause racine de ce ticket. Décision laissée à l'utilisateur.
