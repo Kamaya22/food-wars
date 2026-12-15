@@ -2,7 +2,7 @@
 id: food-wars-029
 title: Un événement aléatoire tiré en phase de PLANNING n'est annoncé sur aucun écran
 type: bug
-status: review
+status: done
 priority: low
 tags: [presentation, events, planning]
 project: food-wars
