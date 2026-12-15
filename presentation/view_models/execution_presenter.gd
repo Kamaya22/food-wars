@@ -13,13 +13,15 @@ static func timeline_progress(db: ContentDB, view: Dictionary) -> Array:
     var cursor: int = int(you.get("exec_index", 0))
     var rows: Array = []
     for i in range(ids.size()):
-        var act: ActionRes = db.actions[ids[i]]
+        # Id inconnu de la db locale (food-wars-028) : libellé de repli, jamais de
+        # ligne sautée, sinon le curseur exec_index désignerait la mauvaise étape.
+        var name := _action_name(db, ids[i])
         var status := "pending"
         if i < cursor:
             status = "done"
         elif i == cursor:
             status = "current"
-        rows.append({"index": i, "name": act.display_name, "state": status})
+        rows.append({"index": i, "name": name, "state": status})
     return rows
 
 static func opponent_rows(db: ContentDB, view: Dictionary) -> Array:
@@ -42,12 +44,17 @@ static func opponent_rows(db: ContentDB, view: Dictionary) -> Array:
 static func _action_names(db: ContentDB, ids: Array, cursor: int) -> String:
     var parts: Array = []
     for i in range(ids.size()):
-        var act: ActionRes = db.actions[ids[i]]
+        var name := _action_name(db, ids[i])
         if i == cursor:
-            parts.append("[%s]" % act.display_name)
+            parts.append("[%s]" % name)
         else:
-            parts.append(act.display_name)
+            parts.append(name)
     return " → ".join(PackedStringArray(parts))
+
+static func _action_name(db: ContentDB, id) -> String:
+    if not db.actions.has(id):
+        return PlanningPresenter.unknown_label(id)
+    return (db.actions[id] as ActionRes).display_name
 
 static func _dish_text(dish: Dictionary) -> String:
     var parts: Array = []
