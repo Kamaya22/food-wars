@@ -2,7 +2,7 @@
 id: food-wars-031
 title: '« Partie locale » relancée deux fois fuit ses transports : start_local() ne fait pas table rase'
 type: bug
-status: review
+status: done
 priority: low
 tags: [presentation, reseau, fuite-memoire]
 project: food-wars
