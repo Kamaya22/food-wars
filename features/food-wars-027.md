@@ -2,7 +2,7 @@
 id: food-wars-027
 title: Le message « Action refusée » de l'écran de planning n'est jamais effacé
 type: bug
-status: testing
+status: review
 priority: low
 tags: [presentation, planning, godot]
 project: food-wars
@@ -119,3 +119,8 @@ minuteur bouge, refus postérieur à une action valide de la même frame conserv
 réapparition après effacement, compteur (×2)/(×3) sur refus identiques consécutifs,
 changement de motif. 5 des 7 échouent sans la correction. Suite complète :
 Scripts 49, 401 tests, 398 réussis, 0 échec, 3 en attente.
+
+## Vérification
+
+Vérification IVVQ regroupée en fin de lot (run backlog du 2026-12-15) : le ticket
+passe directement en revue de code.
