@@ -6,9 +6,10 @@ extends GutTest
 # Six tests de pause et de verrou passaient sous Windows et échouaient sous
 # Linux : leur session réseau visait un port fermé, et `MatchSession._process()`
 # sondait ce socket. Le refus de connexion — immédiat sous Linux — devenait un
-# `peer_disconnected`, puis un `session_ended("peer_lost")`, puis le verrou de fin
-# que ces tests vérifiaient justement absent. Ils mesuraient la vitesse du refus
-# TCP du système, pas la pause.
+# `transport_lost` (`peer_disconnected` avant food-wars-035), puis un
+# `session_ended("relay_lost")`, puis le verrou de fin que ces tests vérifiaient
+# justement absent. Ils mesuraient la vitesse du refus TCP du système, pas la
+# pause.
 #
 # Ces tests vérifient la PROPRIÉTÉ dont dépend le banc (tests/fixtures/
 # silent_relay.gd), indépendamment des tests qui s'en servent : si un jour le
@@ -85,6 +86,6 @@ func test_contre_epreuve_le_port_ferme_met_fin_a_la_session_la_ou_le_refus_est_r
     var ms = load(MATCH_SESSION_SCRIPT).new()
     autofree(ms)
     var ended := _run_hosted_session(ms, DEAD_URL)
-    assert_eq(ended, ["peer_lost"],
+    assert_eq(ended, ["relay_lost"],
         "sur un port fermé, le sondage du socket clôt la session : c'est ce que le relais muet évite")
     ms.leave()

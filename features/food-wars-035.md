@@ -2,7 +2,7 @@
 id: food-wars-035
 title: 'Perte de la connexion locale au relais affichée comme « L''adversaire ne s''est pas reconnecté dans la fenêtre de 30 s »'
 type: bug
-status: backlog
+status: testing
 priority: low
 tags: [reseau, presentation, diagnostic]
 project: food-wars
@@ -65,7 +65,43 @@ Variante headless : `MatchSession.create_room("ws://127.0.0.1:9")`, injecter
 
 ## Acceptance criteria
 
-- [ ] La fermeture du socket local après appariement produit une raison distincte de
+- [x] La fermeture du socket local après appariement produit une raison distincte de
       `peer_lost`, et un message qui parle du relais
-- [ ] `room_closed` (expiration de la fenêtre de 30 s) garde son message actuel
-- [ ] Test de régression qui ferme le socket local et vérifie le texte affiché
+- [x] `room_closed` (expiration de la fenêtre de 30 s) garde son message actuel
+- [x] Test de régression qui ferme le socket local et vérifie le texte affiché
+
+## Correction (2026-12-15)
+
+**Cause racine.** `WebSocketTransport.poll()` signalait la fermeture de son propre
+socket par `peer_disconnected(opponent_id)`, le signal du départ de l'adversaire.
+`NetSession` n'avait aucun moyen de distinguer les deux cas : l'hôte en tirait
+`peer_lost` (« …fenêtre de 30 s »), et l'invité `host_disconnected` (« L'hôte a
+quitté la partie. »), tout aussi faux, ce que les tests ont confirmé.
+
+**Correctif.**
+- `net/i_transport.gd` : nouveau signal `transport_lost()`, qui signifie « notre
+  propre lien est tombé ». `peer_disconnected` reste réservé au départ du pair.
+- `net/websocket_transport.gd` : la branche `STATE_CLOSED` de `poll()` émet
+  `transport_lost` (après `room_ready` seulement, comme avant) au lieu de
+  `peer_disconnected`. Le changement tient en une ligne, et l'ordre
+  émission / `_peer = null` n'a pas bougé : rien n'est changé pour food-wars-036.
+  `host_left` et `room_closed` émettent toujours `peer_disconnected`.
+- `net/in_memory_transport.gd` : `drop()` est inchangé (départ du pair) ; nouveau
+  helper de test `emit_transport_lost()`.
+- `net/net_session.gd` : les deux rôles écoutent `transport_lost`, qui donne la
+  raison terminale `relay_lost`.
+- `presentation/scenes/match.gd` : `END_REASONS["relay_lost"]` =
+  « Connexion au relais perdue. ». Les messages de `peer_lost` et
+  `host_disconnected` sont inchangés.
+
+**Tests.** `tests/test_food_wars_035_relais_perdu.gd` (11 tests) : vrai
+`WebSocketTransport` fermé par `SilentRelay.stop()` (signal du transport ;
+coquille de match côté hôte puis côté invité, avec le texte affiché),
+`room_closed` et `host_left` qui gardent leur raison et leur message, `peer_left`
+qui reste une pause, `drop()` en mémoire qui reste `peer_lost` /
+`host_disconnected`, et aucune annonce avant l'appariement. Les deux assertions de
+033 qui figeaient l'ancien enchaînement (`peer_lost` sur fermeture du socket) passent
+à `relay_lost`.
+
+Hors périmètre : une fermeture du socket AVANT `room_ready` n'est toujours annoncée
+à personne, le lobby attend donc sans fin. Comportement inchangé.

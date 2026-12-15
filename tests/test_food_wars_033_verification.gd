@@ -97,8 +97,8 @@ func test_A_relais_arrete_en_pleine_partie_la_session_se_termine_par_le_chemin_d
     while ended.is_empty() and Time.get_ticks_msec() - start < 3000:
         OS.delay_msec(5)
         ms._process(0.016)
-    assert_eq(ended, ["peer_lost"],
-        "socket tombé après room_ready → peer_disconnected → session_ended(peer_lost), "
+    assert_eq(ended, ["relay_lost"],
+        "socket tombé après room_ready → transport_lost → session_ended(relay_lost), "
         + "exactement l'enchaînement que le port mort provoquait trop tôt")
     ms.leave()
 
