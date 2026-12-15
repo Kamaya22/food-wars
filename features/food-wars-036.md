@@ -2,7 +2,7 @@
 id: food-wars-036
 title: "WebSocketTransport.poll() n'est pas réentrant : fermer le socket depuis un handler de signal fait planter la boucle de paquets"
 type: bug
-status: backlog
+status: testing
 priority: low
 tags: [reseau, robustesse]
 project: food-wars
@@ -50,3 +50,63 @@ la boucle s'arrête proprement dès que `_peer` n'est plus là.
 
 Test de non-régression attendu : un handler connecté à `room_ready` qui appelle
 `close()`, piloté par `poll()` sur un faux peer qui livre le paquet `room_ready`.
+
+## Acceptance criteria
+
+- [x] Un handler de `room_ready` qui appelle `close()` ne fait pas planter `poll()` :
+  aucune erreur, et la boucle s'arrête (aucun paquet dépilé après la fermeture)
+- [x] Idem pour `room_created`, `message_received`, `relay_error`,
+  `peer_disconnected`, et pour un handler de `transport_lost` (branche
+  `STATE_CLOSED`)
+- [x] Test de non-régression piloté par `poll()` sur un vrai socket qui livre
+  `room_ready` suivi d'autres paquets
+
+## Correction (2026-12-15)
+
+**Cause racine.** `poll()` relisait le champ `_peer` à chaque tour de la boucle
+`while _peer.get_available_packet_count() > 0`, alors que chaque `_dispatch()`
+émet ses signaux de manière synchrone. Un handler qui fermait le transport
+(`close()` → `_peer = null`) faisait lever la condition suivante sur `Nil`.
+Reproduit pour les cinq signaux émis par `_dispatch` (`room_ready`,
+`room_created`, `message_received`, `relay_error`, `peer_disconnected`) :
+« Cannot call method 'get_available_packet_count' on a null value ». Défaut voisin
+dans la branche `STATE_CLOSED` : un handler de `transport_lost` qui fermait PUIS
+rouvrait le transport voyait son nouveau socket effacé par le `_peer = null` qui
+suit l'émission.
+
+**Correctif** (`net/websocket_transport.gd`, local au transport) :
+- `poll()` travaille sur le socket sondé (`var peer := _peer`) et la boucle
+  s'arrête dès que `_peer` n'est plus lui (`while _peer == peer and …`) : fermé
+  OU rouvert par un handler, plus rien n'est dépilé de l'ancien socket.
+- Branche `STATE_CLOSED` : `transport_lost` est toujours émis AVANT la remise à
+  null (food-wars-035 inchangé), mais `_peer` n'est remis à null que s'il est
+  encore le socket sondé.
+- `_dispatch_control("room_ready")` : si un handler de `room_ready` a fermé le
+  transport (`_ready` repassé à faux par `close()`), `peer_connected` n'est plus
+  émis — il n'y a plus d'adversaire à annoncer.
+
+Pas de `call_deferred` dans `MatchSession._on_room_ready()` : le correctif du
+transport couvre tous les signaux et tous les appelants.
+
+**Même motif ailleurs (examiné, pas de défaut).** `InMemoryTransport.drop()` et
+`announce_connected()` itèrent sur `_peers.keys()`, une copie, et `pair()` ne relie
+qu'un seul pair ; `send()` n'émet qu'une fois. `NetSession._broadcast()` émet
+`events_produced` avant d'itérer `_peers` (non modifié par `close()`) et
+`_transport` n'est jamais remis à null : un transport fermé ignore `send()`. Deux
+tests de garde le figent.
+
+**Tests.** `tests/test_food_wars_036_poll_reentrant.gd` (11 tests). Les paquets
+arrivent par un vrai socket : nouveau banc `tests/fixtures/scripted_relay.gd`
+(`ScriptedRelay`, pendant bavard de `SilentRelay`) — `TCPServer` +
+`WebSocketPeer.accept_stream()`, poignée de main réelle, trames envoyées sous la
+dictée du test. `WebSocketPeer` étant natif et non surchargeable, aucun faux peer ni
+point d'injection dans le code de production. Les trames sont accumulées dans la
+file du socket client (sonde du peer natif, qui ne dépile rien) pour qu'un SEUL
+`poll()` du transport en ait plusieurs à traiter ; une contre-épreuve vérifie
+qu'il les dépile toutes sans fermeture. Couvre : fermeture depuis `room_ready`,
+`room_created`, `message_received`, `relay_error`, `peer_disconnected` ; handler
+qui ferme puis rouvre ; `transport_lost` qui ferme, et qui ferme puis rouvre ;
+gardes `InMemoryTransport.drop()` et `NetSession.events_produced`. Avant le
+correctif : 6 échecs sur 11 (erreur sur `Nil`, ou socket rouvert effacé).
+
+Suite complète : Scripts 55, 455 tests, 452 réussis, 0 échec, 3 en attente.

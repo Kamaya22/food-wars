@@ -56,14 +56,19 @@ func close() -> void:
 func poll(_delta: float) -> void:
     if _peer == null:
         return
-    _peer.poll()
-    var state := _peer.get_ready_state()
+    # Réentrance (food-wars-036) : chaque `_dispatch` émet ses signaux de manière
+    # synchrone, et un handler peut fermer ce transport — voire le rouvrir sur un
+    # autre socket. On ne travaille donc que sur le socket sondé, et on s'arrête
+    # dès que `_peer` n'est plus lui.
+    var peer := _peer
+    peer.poll()
+    var state := peer.get_ready_state()
     if state == WebSocketPeer.STATE_OPEN:
         if not _control_sent and not _pending_control.is_empty():
-            _peer.send_text(JSON.stringify(_pending_control))
+            peer.send_text(JSON.stringify(_pending_control))
             _control_sent = true
-        while _peer.get_available_packet_count() > 0:
-            _dispatch(_peer.get_packet().get_string_from_utf8())
+        while _peer == peer and peer.get_available_packet_count() > 0:
+            _dispatch(peer.get_packet().get_string_from_utf8())
     elif state == WebSocketPeer.STATE_CLOSED:
         # C'est NOTRE socket qui est tombé, pas l'adversaire qui est parti : le
         # départ de l'adversaire, c'est le relais qui l'annonce (`host_left`,
@@ -71,7 +76,9 @@ func poll(_delta: float) -> void:
         # jamais eu lieu (food-wars-035).
         if _ready:
             transport_lost.emit()
-        _peer = null
+        # Le handler a pu fermer puis rouvrir : ne pas effacer le nouveau socket.
+        if _peer == peer:
+            _peer = null
 
 # Traite un message texte reçu (contrôle relais OU message de jeu). Testable sans socket.
 func _dispatch(text: String) -> void:
@@ -93,6 +100,10 @@ func _dispatch_control(msg: Dictionary) -> void:
             opponent_id = String(msg.get("opponent_id", ""))
             _ready = true
             room_ready.emit(role, seed_value, opponent_id)
+            # Un handler de room_ready a pu fermer le transport (refus faute de
+            # contenu, food-wars-036) : plus d'adversaire à annoncer.
+            if not _ready:
+                return
             peer_connected.emit(opponent_id)
         "peer_left":
             peer_suspended.emit(opponent_id)
