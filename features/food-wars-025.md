@@ -2,7 +2,7 @@
 id: food-wars-025
 title: 'Contenu compilé absent : le jeu démarre sur un ContentDB vide et « Partie locale » casse en silence'
 type: bug
-status: review
+status: done
 priority: medium
 tags: [presentation, contenu, robustesse]
 project: food-wars
