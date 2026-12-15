@@ -2,7 +2,7 @@
 id: food-wars-031
 title: '« Partie locale » relancée deux fois fuit ses transports : start_local() ne fait pas table rase'
 type: bug
-status: testing
+status: review
 priority: low
 tags: [presentation, reseau, fuite-memoire]
 project: food-wars
@@ -164,3 +164,8 @@ rouges avant la correction) :
 
 Suite complète : Scripts 51, 422 tests, 419 réussis, 0 échec, 3 en attente.
 
+
+## Vérification
+
+Vérification IVVQ regroupée en fin de lot (run backlog du 2026-12-15) : le ticket
+passe directement en revue de code.
