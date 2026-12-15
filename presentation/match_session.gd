@@ -119,6 +119,15 @@ func leave() -> void:
 # Même NetSession, même Protocol, même Reconciler que le vrai réseau : seul le
 # transport change. L'adversaire se déclare prêt et ne fait plus rien.
 func start_local(time_scale: float = 1.0, seed_value: int = -1) -> void:
+    # Table rase, comme _open_socket() : la paire InMemoryTransport d'une partie
+    # locale précédente forme un cycle de références fort que seul close() défait,
+    # et le socket d'une partie relais doit être fermé, pas seulement oublié. Sans
+    # cela, deux « Partie locale » dans la même frame (double-clic : le changement
+    # de scène est différé) fuyaient la première paire (food-wars-031). leave()
+    # n'émet rien : l'UI ne prend pas le remplacement pour une fin de partie. En
+    # tête, AVANT la garde de contenu, pour que le refus parte lui aussi d'un état
+    # propre — ce que la garde refait d'elle-même, sans second session_ended.
+    leave()
     if _refuse_without_content():
         return
     var s: int = seed_value if seed_value >= 0 else int(randi())
