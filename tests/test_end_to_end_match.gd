@@ -27,9 +27,16 @@ const LOBBY_SCENE := "res://presentation/scenes/lobby.tscn"
 const MATCH_SCENE := "res://presentation/scenes/match.tscn"
 const MATCH_SESSION_SCRIPT := "res://presentation/match_session.gd"
 
-# URL syntaxiquement valide vers un port mort : connect_to_url() est non bloquant
-# et on ne sonde jamais ce socket (on injecte les trames à la main).
+# URL syntaxiquement valide vers un port mort, pour les seuls tests qui ne SONDENT
+# jamais le socket (`connect_to_url()` ne bloque pas). Dès que `_process()` tourne,
+# le socket est sondé : sur un port mort, sa fermeture arrive au rythme du système
+# (immédiate sous Linux) et clôt la session — food-wars-033. Les sessions sondées
+# passent donc par `_relay`, un relais qui ne répond jamais.
 const DEAD_URL := "ws://127.0.0.1:9"
+
+# Relais muet (tests/fixtures/silent_relay.gd) : le socket reste en connexion tant
+# qu'il vit, sur tous les systèmes. Un par test, fermé APRÈS MatchSession.leave().
+var _relay: SilentRelay = null
 
 # Contenu : la FIXTURE (tests/fixtures/), comme le reste de la suite. L'autoload a
 # chargé le contenu de production dans son _ready() ; sur un clone frais
@@ -46,8 +53,13 @@ func before_all():
 func after_all():
     MatchSession.boot(_prod_db)
 
+func before_each():
+    _relay = SilentRelay.new()
+    _relay.start()
+
 func after_each():
     MatchSession.leave()
+    _relay.stop()     # après leave() : le socket client tombe avec le relais
     var tree := get_tree()
     if tree.current_scene != null:
         var cs := tree.current_scene
@@ -82,13 +94,13 @@ func _label_texts(root: Node, out: Array = []) -> Array:
 func _transport() -> WebSocketTransport:
     return MatchSession._transport as WebSocketTransport
 
-# Ouvre une vraie session réseau sur un socket mort, en injectant la trame
+# Ouvre une vraie session réseau sur le relais muet, en injectant la trame
 # `room_ready` du relais. Rend la coquille de match instanciée.
 func _networked_shell(role: String) -> Control:
     if role == "host":
-        MatchSession.create_room(DEAD_URL)
+        MatchSession.create_room(_relay.url())
     else:
-        MatchSession.join_room("WOK7", DEAD_URL)
+        MatchSession.join_room("WOK7", _relay.url())
     var opponent := "guest" if role == "host" else "host"
     _transport()._dispatch('{"t":"room_ready","role":"%s","seed":4242,"opponent_id":"%s"}'
         % [role, opponent])
