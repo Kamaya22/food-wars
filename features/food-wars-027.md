@@ -2,13 +2,13 @@
 id: food-wars-027
 title: Le message « Action refusée » de l'écran de planning n'est jamais effacé
 type: bug
-status: backlog
+status: testing
 priority: low
 tags: [presentation, planning, godot]
 project: food-wars
 milestone: M5
 created: '2026-08-02'
-updated: '2026-08-02'
+updated: '2026-12-15'
 due: null
 depends_on: [food-wars-022]
 ---
@@ -64,9 +64,9 @@ lui-même est couvert par `tests/test_planning_screen.gd`, critère 5.)
   ou effacement au prochain `refresh` utile) est à trancher côté présentation.
 
 ## Acceptance criteria
-- [ ] Bug no longer reproduces via the steps above
-- [ ] A regression test covering this case is added and passes
-- [ ] No new regressions in related tests
+- [x] Bug no longer reproduces via the steps above
+- [x] A regression test covering this case is added and passes
+- [x] No new regressions in related tests
 
 
 ## Aggravant relevé en revue de `food-wars-022`
@@ -82,3 +82,40 @@ et **rien ne l'efface** — il le garde à l'écran toute la phase de planificat
 moyen de le chasser. C'est une raison de plus de trancher pour une péremption locale
 (effacement au prochain `refresh` utile ou minuterie) plutôt que d'attendre un
 adressage par destinataire dans `Protocol`.
+
+
+## Correction (2026-12-15)
+
+**Cause racine.** `PlanningScreen._on_events_received` était le seul écrivain de
+`_rejection` et ne prévoyait aucun retour à vide ; `refresh(view)` ignorait le label
+(hypothèses 1 et 2 confirmées). Le cœur ne diffusant aucun signal « tout va bien »
+(hypothèse 3), la péremption devait être décidée côté présentation.
+
+**Comportement retenu (sans minuterie).**
+- Le message s'efface au premier `refresh` dont la `ViewSignature` diffère de celle
+  relevée **au moment du refus** (lue dans `MatchSession.view()`, pas dans
+  `_last_signature`) : l'état a réellement avancé. Un `refresh` qui ne change que le
+  minuteur le laisse. Une action valide encore non redessinée (même frame) n'efface
+  pas un refus qui lui est postérieur. Chez l'invité, les événements précèdent le
+  snapshot du même tick : `view()` est bien l'état sur lequel le refus a été prononcé.
+- Un second refus au même motif alors que le premier est encore affiché ajoute un
+  compteur : « Action refusée : … (×2) », « (×3) »… Un motif différent remplace le
+  message et remet le compteur à 1. Après effacement, le refus réapparaît sans compteur.
+- Aggravant (refus de l'adversaire diffusé aux deux pairs) : le message reçu à tort
+  disparaît désormais au premier changement d'état ; l'adressage par destinataire
+  reste hors périmètre.
+
+**Fichiers.** `presentation/scenes/planning_screen.gd` (`_show_rejection`,
+`_clear_rejection`, effacement en tête de `refresh`, avant le court-circuit de
+signature).
+
+**Écran d'exécution.** Non concerné : il n'affiche pas les `intent_rejected`
+(`ExecutionPresenter.event_lines` ne retient que `event_fired`, journal cumulatif
+voulu). L'écran de jugement n'en affiche pas non plus. Aucun changement.
+
+**Tests.** `tests/test_food_wars_027_refus_efface.gd` (7 tests) : étapes de repro
+(action valide puis `refresh`, retrait puis `refresh`), refus conservé quand seul le
+minuteur bouge, refus postérieur à une action valide de la même frame conservé,
+réapparition après effacement, compteur (×2)/(×3) sur refus identiques consécutifs,
+changement de motif. 5 des 7 échouent sans la correction. Suite complète :
+Scripts 49, 401 tests, 398 réussis, 0 échec, 3 en attente.
