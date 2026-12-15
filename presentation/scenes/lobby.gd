@@ -8,9 +8,11 @@ const MATCH_SCENE := "res://presentation/scenes/match.tscn"
 var _url_input: LineEdit
 var _code_input: LineEdit
 var _status: Label
+var _game_buttons: Array[Button] = []
 
 func _ready() -> void:
     _build()
+    _show_content_state()
     MatchSession.room_created.connect(_on_room_created)
     MatchSession.match_started.connect(_on_match_started)
     MatchSession.session_ended.connect(_on_session_ended)
@@ -37,6 +39,7 @@ func _build() -> void:
     local_btn.text = "Partie locale (sans relais)"
     local_btn.pressed.connect(_on_local_pressed)
     box.add_child(local_btn)
+    _game_buttons.append(local_btn)
 
     var url_row := HBoxContainer.new()
     var url_label := Label.new()
@@ -52,6 +55,7 @@ func _build() -> void:
     create_btn.text = "Créer une room"
     create_btn.pressed.connect(_on_create_pressed)
     box.add_child(create_btn)
+    _game_buttons.append(create_btn)
 
     var join_row := HBoxContainer.new()
     _code_input = LineEdit.new()
@@ -63,10 +67,21 @@ func _build() -> void:
     join_row.add_child(_code_input)
     join_row.add_child(join_btn)
     box.add_child(join_row)
+    _game_buttons.append(join_btn)
 
     _status = Label.new()
     _status.text = ""
     box.add_child(_status)
+
+# Clone frais : content/compiled/ est gitignoré. Plutôt qu'un lobby normal dont
+# chaque bouton mène à une partie impossible, on le dit tout de suite (food-wars-025).
+func _show_content_state() -> void:
+    var problem: String = MatchSession.content_problem()
+    if problem == "":
+        return
+    _status.text = "Contenu introuvable : %s" % problem
+    for b in _game_buttons:
+        b.disabled = true
 
 func _on_local_pressed() -> void:
     # time_scale 6 : une partie de démonstration en ~1 min au lieu de 6,5.

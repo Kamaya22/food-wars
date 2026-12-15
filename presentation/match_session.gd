@@ -16,8 +16,18 @@ signal session_resumed(peer_id: String)
 signal session_ended(reason: String)
 
 const DEFAULT_RELAY_URL := "ws://localhost:8080"
+# Raison émise par session_ended quand on refuse de démarrer faute de contenu.
+const CONTENT_MISSING_REASON := "contenu absent"
+const BUILD_CONTENT_HINT := "lancer `python scripts/build_content.py`"
 
 var _db: ContentDB = null
+# Erreurs du chargement depuis fichier, rattachées à la ContentDB qu'il a produite.
+# Sans elles, l'information « injouable » se perdait entre GameContent et l'écran
+# (food-wars-025). Rattachées à l'objet, et non à la session : réinjecter cette
+# même db par boot() (ce que font les suites de tests en after_all) rend aussi
+# son diagnostic.
+var _loaded_db: ContentDB = null
+var _load_problem: String = ""
 var _transport: ITransport = null
 var _session: NetSession = null
 var _dummy: NetSession = null        # mode local uniquement
@@ -27,14 +37,46 @@ var _time_scale: float = 1.0
 
 func _ready() -> void:
     if _db == null:
-        _db = GameContent.load_db()
+        boot_from_file(GameContent.CONTENT_PATH)
 
 # Injection de contenu (tests). En jeu, _ready charge le contenu compilé.
 func boot(content_db: ContentDB) -> void:
     _db = content_db
 
+# Chargement depuis un fichier compilé, en conservant la raison d'un échec.
+func boot_from_file(path: String) -> void:
+    var res := GameContent.load_result(path)
+    _db = res.db
+    _loaded_db = res.db
+    _load_problem = "" if res.ok else "; ".join(res.errors)
+
 func db() -> ContentDB:
     return _db
+
+# Une partie ne peut démarrer que sur un contenu chargé sans erreur et portant un
+# match_config. GameCore est pur et non défensif : la garde vit ici, pas dans core/.
+func content_ready() -> bool:
+    return _db != null and _db.match_config != null and _load_errors() == ""
+
+func _load_errors() -> String:
+    return _load_problem if _db == _loaded_db else ""
+
+# Diagnostic lisible par un humain ; "" si le contenu est jouable.
+func content_problem() -> String:
+    if content_ready():
+        return ""
+    var detail := _load_errors()
+    if detail == "":
+        detail = "aucune configuration de match (match_config) chargée"
+    return "%s — %s" % [detail, BUILD_CONTENT_HINT]
+
+# Refus propre : rien n'est démarré, le lobby affiche la raison via session_ended.
+func _refuse_without_content() -> bool:
+    if content_ready():
+        return false
+    leave()
+    session_ended.emit("%s : %s" % [CONTENT_MISSING_REASON, content_problem()])
+    return true
 
 func local_id() -> String:
     return _local_id
@@ -77,6 +119,8 @@ func leave() -> void:
 # Même NetSession, même Protocol, même Reconciler que le vrai réseau : seul le
 # transport change. L'adversaire se déclare prêt et ne fait plus rien.
 func start_local(time_scale: float = 1.0, seed_value: int = -1) -> void:
+    if _refuse_without_content():
+        return
     var s: int = seed_value if seed_value >= 0 else int(randi())
     _time_scale = time_scale
     _is_host = true
@@ -102,6 +146,10 @@ func _open_socket(url: String, code: String, create: bool) -> void:
     # ticker sur un socket périmé pendant que le nouveau transport est sondé. Le cas
     # est devenu atteignable avec le retour au lobby (food-wars-023 / 024).
     leave()
+    # Inutile d'occuper une room du relais (et de faire attendre un pair) pour
+    # une partie qu'on ne pourra pas démarrer.
+    if _refuse_without_content():
+        return
     var t := WebSocketTransport.new()
     _transport = t
     t.room_created.connect(func(c: String): room_created.emit(c))
@@ -113,6 +161,11 @@ func _open_socket(url: String, code: String, create: bool) -> void:
         t.connect_join(url, code)
 
 func _on_room_ready(role: int, seed_value: int, _opponent_id: String) -> void:
+    # Garde propre à ce chemin : le contenu a pu changer depuis l'ouverture du
+    # socket. Les deux rôles refusent — un invité sans contenu n'a rien à afficher.
+    # leave() ferme le socket : le pair reçoit la fin de session du relais.
+    if _refuse_without_content():
+        return
     _is_host = role == WebSocketTransport.ROLE_HOST
     if _is_host:
         _local_id = "host"
