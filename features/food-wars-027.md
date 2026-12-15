@@ -2,7 +2,7 @@
 id: food-wars-027
 title: Le message « Action refusée » de l'écran de planning n'est jamais effacé
 type: bug
-status: review
+status: done
 priority: low
 tags: [presentation, planning, godot]
 project: food-wars
