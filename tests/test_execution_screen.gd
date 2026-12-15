@@ -163,9 +163,10 @@ func test_critere1_la_ligne_adversaire_montre_sa_progression_et_jamais_ses_carte
     s.refresh(_view())
     var text := s._opponent.text
     assert_true(s._opponent.is_inside_tree(), "la ligne adversaire est affichée")
-    assert_string_contains(text, "Cuire → [Mixer]",
-        "la progression adverse est visible, l'action en cours entre crochets")
-    assert_string_contains(text, "main : 2", "seul le NOMBRE de cartes adverses est annoncé")
+    assert_true(text.contains("Cuire → [Mixer]"),
+        "la progression adverse est visible, l'action en cours entre crochets, vu : %s" % text)
+    assert_true(text.contains("main : 2"),
+        "seul le NOMBRE de cartes adverses est annoncé, vu : %s" % text)
     for secret in ["Umami+", "Sabotage", "card_boost_umami", "card_saboter"]:
         assert_false(text.contains(secret),
             "l'identité des cartes adverses ne doit jamais s'afficher (« %s »)" % secret)
@@ -281,6 +282,6 @@ func test_la_coquille_montre_l_ecran_d_execution_des_que_la_phase_bascule():
     assert_true(m._screen is ExecutionScreen,
         "la phase EXÉCUTION est aiguillée vers l'écran d'exécution")
     assert_true(m._screen.is_inside_tree(), "l'écran est monté dans la coquille")
-    assert_string_contains(m._header.text, "EXÉCUTION", "l'en-tête suit la phase")
+    assert_true(m._header.text.contains("EXÉCUTION"), "l'en-tête suit la phase, vu : %s" % m._header.text)
     assert_eq(_items((m._screen as ExecutionScreen)._progress), ["▶ Cuire", "… Mixer"],
         "et la coquille lui a bien transmis la vue")

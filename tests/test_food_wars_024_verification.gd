@@ -359,8 +359,8 @@ func test_critere2_la_pause_n_est_pas_un_etat_terminal():
     MatchSession._process(0.016)
     assert_false(shell.is_ended(),
         "une pause ne doit PAS poser le verrou de fin : il n'y aurait plus rien à reprendre")
-    assert_string_contains(shell._banner.text, "30 s",
-        "le bandeau doit annoncer la fenêtre de reconnexion")
+    assert_true(shell._banner.text.contains("30 s"),
+        "le bandeau doit annoncer la fenêtre de reconnexion, vu : %s" % shell._banner.text)
     assert_true(shell._screen is PlanningScreen, "l'écran de la phase reste en place")
 
 func test_critere2_la_partie_reste_jouable_apres_la_reprise():

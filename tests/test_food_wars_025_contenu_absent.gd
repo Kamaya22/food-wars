@@ -67,8 +67,8 @@ func _lobby() -> Control:
 func test_une_contentdb_vide_est_declaree_injouable():
     var ms := _session_sans_contenu()
     assert_false(ms.content_ready(), "pas de match_config → pas de partie possible")
-    assert_string_contains(ms.content_problem(), BUILD_HINT,
-        "le diagnostic dit quoi faire à quelqu'un qui vient de cloner le dépôt")
+    assert_true(ms.content_problem().contains(BUILD_HINT),
+        "le diagnostic dit quoi faire à quelqu'un qui vient de cloner le dépôt, vu : %s" % ms.content_problem())
 
 func test_le_contenu_de_la_fixture_est_declare_jouable():
     var ms = load(MATCH_SESSION_SCRIPT).new()
