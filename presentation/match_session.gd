@@ -18,7 +18,7 @@ signal session_ended(reason: String)
 const DEFAULT_RELAY_URL := "ws://localhost:8080"
 # Raison émise par session_ended quand on refuse de démarrer faute de contenu.
 const CONTENT_MISSING_REASON := "contenu absent"
-const BUILD_CONTENT_HINT := "lancer `python scripts/build_content.py`"
+const BUILD_CONTENT_HINT := GameContent.BUILD_HINT
 
 var _db: ContentDB = null
 # Erreurs du chargement depuis fichier, rattachées à la ContentDB qu'il a produite.
@@ -28,6 +28,7 @@ var _db: ContentDB = null
 # son diagnostic.
 var _loaded_db: ContentDB = null
 var _load_problem: String = ""
+var _load_failure: int = ContentLoader.Failure.NONE
 var _transport: ITransport = null
 var _session: NetSession = null
 var _dummy: NetSession = null        # mode local uniquement
@@ -49,6 +50,7 @@ func boot_from_file(path: String) -> void:
     _db = res.db
     _loaded_db = res.db
     _load_problem = "" if res.ok else "; ".join(res.errors)
+    _load_failure = res.failure
 
 func db() -> ContentDB:
     return _db
@@ -61,6 +63,18 @@ func content_ready() -> bool:
 func _load_errors() -> String:
     return _load_problem if _db == _loaded_db else ""
 
+func _load_failure_kind() -> int:
+    return _load_failure if _db == _loaded_db else ContentLoader.Failure.NONE
+
+# Vrai si le contenu manque (fichier absent, ou db injectée sans rien de chargé),
+# faux s'il a été trouvé mais est inutilisable (illisible, corrompu, invalide).
+# Le lobby en tire son préfixe sans analyser le texte (food-wars-034).
+func content_missing() -> bool:
+    if content_ready():
+        return false
+    var kind := _load_failure_kind()
+    return kind == ContentLoader.Failure.MISSING or kind == ContentLoader.Failure.NONE
+
 # Diagnostic lisible par un humain ; "" si le contenu est jouable.
 func content_problem() -> String:
     if content_ready():
@@ -68,7 +82,7 @@ func content_problem() -> String:
     var detail := _load_errors()
     if detail == "":
         detail = "aucune configuration de match (match_config) chargée"
-    return "%s — %s" % [detail, BUILD_CONTENT_HINT]
+    return "%s — %s" % [detail, GameContent.remedy(_load_failure_kind())]
 
 # Refus propre : rien n'est démarré, le lobby affiche la raison via session_ended.
 func _refuse_without_content() -> bool:

@@ -75,11 +75,14 @@ func _build() -> void:
 
 # Clone frais : content/compiled/ est gitignoré. Plutôt qu'un lobby normal dont
 # chaque bouton mène à une partie impossible, on le dit tout de suite (food-wars-025).
+# « introuvable » seulement si le contenu manque ; un fichier trouvé mais
+# illisible ou invalide est « injouable » (food-wars-034).
 func _show_content_state() -> void:
     var problem: String = MatchSession.content_problem()
     if problem == "":
         return
-    _status.text = "Contenu introuvable : %s" % problem
+    var prefix := "Contenu introuvable" if MatchSession.content_missing() else "Contenu injouable"
+    _status.text = "%s : %s" % [prefix, problem]
     for b in _game_buttons:
         b.disabled = true
 

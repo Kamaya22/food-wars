@@ -1,27 +1,43 @@
 class_name ContentLoader
 extends RefCounted
 
+# Nature d'un échec de chargement, en donnée et non en texte : l'écran choisit son
+# libellé et le remède sans analyser les messages (food-wars-034).
+#   MISSING    : aucun fichier à ce chemin ;
+#   UNREADABLE : fichier présent mais impossible à ouvrir (droits, verrou…) ;
+#   INVALID    : fichier lu, mais JSON mal formé ou contenu qui échoue à la validation.
+enum Failure { NONE, MISSING, UNREADABLE, INVALID }
+
 class LoadResult:
     var ok: bool = false
+    var failure: int = Failure.NONE
     var db: ContentDB = null
     var errors: PackedStringArray = PackedStringArray()
 
 static func load_from_json_file(path: String) -> LoadResult:
     if not FileAccess.file_exists(path):
-        var r := LoadResult.new()
-        r.db = ContentDB.new()
-        r.errors.append("fichier introuvable : %s" % path)
-        return r
-    var text := FileAccess.get_file_as_string(path)
+        return _failed(Failure.MISSING, "fichier introuvable : %s" % path)
+    # FileAccess.open plutôt que get_file_as_string : ce dernier rend "" sur une
+    # ouverture ratée, que le parseur rapportait ensuite comme « JSON invalide ».
+    var file := FileAccess.open(path, FileAccess.READ)
+    if file == null:
+        return _failed(Failure.UNREADABLE, "lecture impossible : %s (%s)"
+            % [path, error_string(FileAccess.get_open_error())])
+    var text := file.get_as_text()
+    file.close()
     var json := JSON.new()
     var parse_err := json.parse(text)
     var parsed = json.get_data() if parse_err == OK else null
     if parse_err != OK or typeof(parsed) != TYPE_DICTIONARY:
-        var r := LoadResult.new()
-        r.db = ContentDB.new()
-        r.errors.append("JSON invalide dans : %s" % path)
-        return r
+        return _failed(Failure.INVALID, "JSON invalide dans : %s" % path)
     return load_from_dict(parsed)
+
+static func _failed(failure: int, error: String) -> LoadResult:
+    var r := LoadResult.new()
+    r.db = ContentDB.new()
+    r.failure = failure
+    r.errors.append(error)
+    return r
 
 static func load_from_dict(raw: Dictionary) -> LoadResult:
     var result := LoadResult.new()
@@ -52,6 +68,7 @@ static func load_from_dict(raw: Dictionary) -> LoadResult:
     result.db = db
     result.errors = errors
     result.ok = errors.is_empty()
+    result.failure = Failure.NONE if result.ok else Failure.INVALID
     return result
 
 static func _load_list(items: Array, out: Dictionary, factory: Callable, kind: String, errors: PackedStringArray) -> void:
