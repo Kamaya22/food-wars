@@ -2,7 +2,7 @@
 id: food-wars-034
 title: 'Contenu présent mais inutilisable : diagnostic trompeur (« JSON invalide » pour un fichier illisible, « Contenu introuvable » pour un fichier présent)'
 type: bug
-status: review
+status: done
 priority: low
 tags: [contenu, presentation, robustesse, diagnostic]
 project: food-wars
@@ -143,3 +143,25 @@ périmètre décidé, il porte néanmoins désormais la bonne raison et le bon r
 
 Vérification IVVQ regroupée en fin de lot (run backlog du 2026-12-15) : le ticket
 passe directement en revue de code.
+
+## Revue (2026-12-15)
+
+Verdict : **validé → done**. Revue de `git diff master...HEAD` (HEAD `df27c40`).
+
+**Critères d'acceptation.**
+- [x] Fichier illisible → `lecture impossible : <chemin> (Can't open file) — vérifier les droits de lecture du fichier`, sans « JSON » ni conseil de build (vérifié en réel, chmod 000, compte non root : le test n'est pas `pending`).
+- [x] Lobby : « Contenu injouable » pour illisible / corrompu / vide / `match_config` manquant / validation en échec ; « Contenu introuvable » + `python scripts/build_content.py` conservé pour le fichier absent.
+- [x] `test_food_wars_025_verification.gd` et `test_food_wars_025_contenu_absent.gd` verts.
+
+**Points vérifiés.**
+- Chaque chemin de `ContentLoader` pose `failure` : absent → MISSING, `open` nul → UNREADABLE, parse/non-objet → INVALID, `load_from_dict` → NONE ssi `ok`, sinon INVALID. Aucun `ok == false` avec NONE. Autres appelants (`tests/test_content_*.gd`, `test_presentation_plan4_contract.gd`, `fixtures/match_content.gd`, `test_food_wars_029`) n'utilisent que `ok/db/errors` : intacts.
+- État périmé : `_load_failure_kind()` suit `_db == _loaded_db`, comme `_load_problem`. Sonde manuelle : JSON invalide → `boot(ContentDB.new())` → introuvable/build ; `boot(null)` → idem ; réinjection de la db chargée → « JSON invalide », non manquant ; session neuve → manquant. Cohérent.
+- `content_missing()` vrai pour db vide injectée / `boot(null)` : sensé (rien n'a été trouvé ni chargé) et identique au comportement 025 figé par `test_food_wars_025_contenu_absent.gd:171`.
+- Comportement 025 inchangé : refus, un seul `session_ended`, boutons grisés (couverts par 025 et par `_boot_and_open_lobby`).
+- Test 025 `test_F_fichier_present_mais_illisible` renforcé : il exige désormais `lecture impossible : <chemin>`, l'absence de « JSON » et le conseil sur les droits ; les gardes « contenu absent : », un seul `session_ended`, aucune trace moteur restent. `hint` par défaut = `BUILD_HINT`, les autres appels inchangés.
+- Suite : Scripts 53 (= `ls tests/test_*.gd`), 433 tests, 430 réussis, 0 échec, 3 en attente (contenu compilé absent).
+
+**Non bloquant (suite à donner).**
+- Le motif de `session_ended` commence toujours par « contenu absent : » pour tout échec (`presentation/match_session.gd:20,92`). Peu visible : le lobby grise les boutons dès que le contenu est injouable, ce motif n'atteint l'écran que par `_on_room_ready` ou un appel programmatique. À traiter dans un ticket séparé (renommer le motif et ajuster `_assert_human_readable` de 025).
+- Un chemin qui est un dossier est classé MISSING (`file_exists` faux) : comportement antérieur, acceptable.
+- `.uid` de `test_food_wars_032_garde_assertions.gd` : ménage sans effet fonctionnel, accepté.
