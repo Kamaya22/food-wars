@@ -38,6 +38,9 @@ const MATCH_SESSION_SCRIPT := "res://presentation/match_session.gd"
 const PROBE_SCRIPT := "res://tests/fixtures/sonde_demarrage_a_froid.gd"
 const DEAD_URL := "ws://127.0.0.1:9"
 const BUILD_HINT := "python scripts/build_content.py"
+# Fichier présent mais illisible : relancer le build ne répare pas des droits
+# (food-wars-034).
+const PERMISSIONS_HINT := "droits de lecture"
 const LOCAL_LABEL := "Partie locale (sans relais)"
 const CREATE_LABEL := "Créer une room"
 const JOIN_LABEL := "Rejoindre"
@@ -133,20 +136,20 @@ func _write_edge(name: String, text: String) -> String:
 
 # Un message est « lisible par un humain qui vient de cloner le dépôt » s'il dit
 # ce qui manque, comment le réparer, et ne trahit aucune trace d'erreur moteur.
-func _assert_human_readable(reason: String, what: String) -> void:
+func _assert_human_readable(reason: String, what: String, hint: String = BUILD_HINT) -> void:
     assert_true(reason.begins_with("contenu absent : "),
         "%s : la raison commence par « contenu absent : », vu « %s »" % [what, reason])
-    assert_true(reason.contains(BUILD_HINT),
+    assert_true(reason.contains(hint),
         "%s : la raison dit quoi lancer, vu « %s »" % [what, reason])
     for leak in ["Nil", "SCRIPT ERROR", "Invalid access", "<null>", "[\"", "<Object"]:
         assert_false(reason.contains(leak),
             "%s : aucune trace moteur (« %s ») dans « %s »" % [what, leak, reason])
 
-func _assert_refused_once(rec: Dictionary, what: String) -> void:
+func _assert_refused_once(rec: Dictionary, what: String, hint: String = BUILD_HINT) -> void:
     assert_eq(rec["started"], [], "%s : aucune partie ne démarre" % what)
     assert_eq(rec["ended"].size(), 1, "%s : exactement un session_ended" % what)
     if rec["ended"].size() == 1:
-        _assert_human_readable(String(rec["ended"][0]), what)
+        _assert_human_readable(String(rec["ended"][0]), what, hint)
 
 func _assert_nothing_running(ms: Node, what: String) -> void:
     assert_eq(ms.view(), {}, "%s : aucune session ouverte" % what)
@@ -511,12 +514,18 @@ func test_F_fichier_present_mais_illisible():
         return
     var ms := _fresh_session()
     ms.boot_from_file(path)
-    # Le moteur signale lui-même l'ouverture ratée, puis GameContent l'échec.
+    # GameContent signale l'échec en console.
     assert_push_error("Contenu injouable")
     assert_false(ms.content_ready(), "fichier illisible : injouable")
+    # La raison parle de lecture, pas de JSON, et propose de vérifier les droits
+    # plutôt que de relancer le build (food-wars-034).
+    assert_true(ms.content_problem().contains("lecture impossible : " + path),
+        "fichier illisible : raison de lecture attendue, vu « %s »" % ms.content_problem())
+    assert_false(ms.content_problem().contains("JSON"),
+        "fichier illisible : pas « JSON invalide », vu « %s »" % ms.content_problem())
     var rec := _record(ms)
     ms.start_local(6.0)
-    _assert_refused_once(rec, "fichier illisible")
+    _assert_refused_once(rec, "fichier illisible", PERMISSIONS_HINT)
     _assert_nothing_running(ms, "fichier illisible")
     FileAccess.set_unix_permissions(path, 420)
 
