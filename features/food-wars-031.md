@@ -2,13 +2,13 @@
 id: food-wars-031
 title: '« Partie locale » relancée deux fois fuit ses transports : start_local() ne fait pas table rase'
 type: bug
-status: backlog
+status: testing
 priority: low
 tags: [presentation, reseau, fuite-memoire]
 project: food-wars
 milestone: M5
 created: '2026-08-02'
-updated: '2026-08-02'
+updated: '2026-12-15'
 due: null
 depends_on: [food-wars-024]
 ---
@@ -117,10 +117,50 @@ sans fermer — voir « Limite connue » dans les notes de `food-wars-024`).
 
 ## Acceptance criteria
 
-- [ ] `MatchSession.start_local()` fait table rase comme `_open_socket()`
-- [ ] Test rouge d'abord : deux `start_local()` d'affilée, `weakref` sur le
+- [x] `MatchSession.start_local()` fait table rase comme `_open_socket()`
+- [x] Test rouge d'abord : deux `start_local()` d'affilée, `weakref` sur le
       premier transport, `null` après le second appel
-- [ ] Le chemin par l'interface est couvert : deux `pressed` sur « Partie locale »
+- [x] Le chemin par l'interface est couvert : deux `pressed` sur « Partie locale »
       dans la même frame ne laissent qu'une paire de transports vivante
-- [ ] La suite reste verte
+- [x] La suite reste verte
+
+## Correction (2026-12-15)
+
+**Cause racine** : la cause suspectée n°1. `start_local()` n'avait jamais reçu le
+`leave()` de tête que `_open_socket()` a reçu en `024` ; il écrasait `_transport`,
+`_session` et `_dummy` sans fermer la partie précédente. La paire
+`InMemoryTransport` abandonnée gardait son cycle de références fort, et plus
+personne ne pouvait appeler son `close()`. Pour la même raison, un `start_local()`
+lancé après un `create_room()` oubliait le socket du relais sans le fermer.
+
+**Correction** (`presentation/match_session.gd`) : `start_local()` appelle
+`leave()` en tête, avec un commentaire, comme `_open_socket()`. L'appel est placé
+AVANT la garde de contenu `_refuse_without_content()`, dans le même ordre que dans
+`_open_socket()`. La garde rappelle `leave()` sur un état déjà propre : c'est sans
+effet, et un refus émet toujours exactement un `session_ended`. `leave()` n'émet
+aucun signal (`InMemoryTransport.close()` ne prévient personne, et
+`WebSocketTransport.close()` met son peer à `null` avant tout sondage) : remplacer
+une partie ne parvient donc ni au lobby ni à la coquille de match comme une fin de
+partie.
+
+La piste secondaire n°3 (garde anti-ré-entrée dans `_on_local_pressed()`) n'est pas
+traitée. Depuis la correction, un double-clic démarre toujours deux parties, mais
+la première est détruite immédiatement et rien ne fuit.
+
+**Tests** : `tests/test_food_wars_031_table_rase_locale.gd` (13 tests, dont 5
+rouges avant la correction) :
+- la reproduction du ticket en trois lignes (`weakref`), ainsi que la destruction
+  des deux moitiés de la première paire dès le second `start_local()` ;
+- les deux mélanges : `start_local()` suivi de `create_room()` relâche la paire, et
+  `create_room()` (avec ou sans `room_ready`) suivi de `start_local()` ferme puis
+  relâche le socket ;
+- le silence de la table rase : `leave()` n'émet rien, aucun `session_ended` ni
+  `session_paused` lors d'un remplacement, et la coquille de match ne passe pas à
+  l'écran de fin ;
+- le refus de `025` : exactement un `session_ended` par refus, y compris après une
+  partie locale (qui est tout de même récupérée) ;
+- le chemin par l'interface : deux vrais clics de souris sur « Partie locale »
+  dans la même frame, une seule paire vivante.
+
+Suite complète : Scripts 51, 422 tests, 419 réussis, 0 échec, 3 en attente.
 
