@@ -2,7 +2,7 @@
 id: food-wars-029
 title: Un événement aléatoire tiré en phase de PLANNING n'est annoncé sur aucun écran
 type: bug
-status: testing
+status: review
 priority: low
 tags: [presentation, events, planning]
 project: food-wars
@@ -144,3 +144,8 @@ lisible sur l'écran de jugement (hôte et invité) ; événement du tick PLANNI
 EXÉCUTION lisible sur l'écran d'exécution ; pas de doublon aux frames suivantes.
 Avant correction : 6 échecs sur 8. Après : suite complète 50 scripts, 409 tests,
 406 passent, 0 échec, 3 en attente.
+
+## Vérification
+
+Vérification IVVQ regroupée en fin de lot (run backlog du 2026-12-15) : le ticket
+passe directement en revue de code.
