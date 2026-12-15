@@ -2,7 +2,7 @@
 id: food-wars-030
 title: "La vue sérialisée perd l'ordre des joueurs : la cible d'une carte n'est pas dérivable côté invité"
 type: bug
-status: review
+status: done
 priority: medium
 tags: [reseau, presentation, coeur, serialisation]
 project: food-wars
