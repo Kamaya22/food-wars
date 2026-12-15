@@ -11,8 +11,10 @@ Duel culinaire 1v1 en ligne sur Godot 4.5 / GDScript. Quatre couches, dépendanc
 strictement descendantes : contenu → cœur → réseau → présentation. Le principe non
 négociable : *la logique de jeu ne connaît ni le rendu, ni le réseau.*
 
-Les jalons M1 à M4 sont livrés et couverts par 129 tests Godot + 9 tests Node.
-M5 n'a pas encore de spec : c'est là que le travail reprend.
+Les jalons M1 à M5 sont livrés : une partie complète se joue à la main, en local
+comme à travers le relais. Le travail reprend sur les bugs remontés par la
+vérification de M5 (food-wars-025 à 032, en backlog) ; aucun jalon suivant n'a
+encore de spec.
 
 ## M1 — Fondations & contenu *(livré)*
 - Squelette de projet Godot 4.5 + GUT headless [[food-wars-001]]
@@ -41,8 +43,7 @@ M5 n'a pas encore de spec : c'est là que le travail reprend.
 - WebSocketTransport Godot [[food-wars-018]]
 - Harnais smoke E2E + checklist manuelle [[food-wars-019]]
 
-## M5 — Couche de présentation *(à faire)*
-Le dépôt ne contient aucune scène : le jeu ne se joue à la main nulle part.
+## M5 — Couche de présentation *(livré)*
 - Design + plan de la couche présentation [[food-wars-020]]
 - Scènes de lobby (créer / rejoindre par code) [[food-wars-021]]
 - Écran de planning jouable [[food-wars-022]]
