@@ -2,7 +2,7 @@
 id: food-wars-034
 title: 'Contenu présent mais inutilisable : diagnostic trompeur (« JSON invalide » pour un fichier illisible, « Contenu introuvable » pour un fichier présent)'
 type: bug
-status: testing
+status: review
 priority: low
 tags: [contenu, presentation, robustesse, diagnostic]
 project: food-wars
@@ -138,3 +138,8 @@ périmètre décidé, il porte néanmoins désormais la bonne raison et le bon r
 
 **Suite.** Scripts 53 (= `ls tests/test_*.gd`), 433 tests, 430 réussis,
 0 échec, 3 en attente (les mêmes qu'avant). `content/compiled/` absent.
+
+## Vérification
+
+Vérification IVVQ regroupée en fin de lot (run backlog du 2026-12-15) : le ticket
+passe directement en revue de code.
