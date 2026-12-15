@@ -2,7 +2,7 @@
 id: food-wars-028
 title: "Accès non gardés dans PlanningPresenter : un id de contenu inconnu plante l'écran"
 type: bug
-status: testing
+status: review
 priority: medium
 tags: [presentation, planning, contenu, robustesse]
 project: food-wars
@@ -106,3 +106,8 @@ l'hôte). Non corrigé ici, car la correction propre touche `core/`.
 **Recommandation : option B, limitée aux deux bornes utiles**, idéalement avec le
 futur handshake de version de contenu dans `net/protocol.gd`, qui traiterait aussi
 la cause racine de ce ticket. Décision laissée à l'utilisateur.
+
+## Vérification
+
+Vérification IVVQ regroupée en fin de lot (run backlog du 2026-12-15) : le ticket
+passe directement en revue de code.
