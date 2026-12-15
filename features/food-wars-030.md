@@ -2,7 +2,7 @@
 id: food-wars-030
 title: "La vue sérialisée perd l'ordre des joueurs : la cible d'une carte n'est pas dérivable côté invité"
 type: bug
-status: testing
+status: review
 priority: medium
 tags: [reseau, presentation, coeur, serialisation]
 project: food-wars
@@ -171,3 +171,8 @@ historique, montre toujours le test supprimé dans le code de T7.
 
 **Suite.** 48 scripts (= `ls tests/test_*.gd | wc -l`), 394 tests, 391 réussis,
 0 échec, 3 en attente (`content/compiled/` absent, comme sur master).
+
+## Vérification
+
+Vérification IVVQ regroupée en fin de lot (run backlog du 2026-12-15) : le ticket
+passe directement en revue de code.
