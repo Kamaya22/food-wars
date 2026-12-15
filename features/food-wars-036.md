@@ -2,7 +2,7 @@
 id: food-wars-036
 title: "WebSocketTransport.poll() n'est pas réentrant : fermer le socket depuis un handler de signal fait planter la boucle de paquets"
 type: bug
-status: testing
+status: review
 priority: low
 tags: [reseau, robustesse]
 project: food-wars
@@ -110,3 +110,8 @@ gardes `InMemoryTransport.drop()` et `NetSession.events_produced`. Avant le
 correctif : 6 échecs sur 11 (erreur sur `Nil`, ou socket rouvert effacé).
 
 Suite complète : Scripts 55, 455 tests, 452 réussis, 0 échec, 3 en attente.
+
+## Vérification
+
+Vérification IVVQ regroupée en fin de lot (run backlog du 2026-12-15) : le ticket
+passe directement en revue de code.
