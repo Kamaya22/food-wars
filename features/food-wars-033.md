@@ -2,7 +2,7 @@
 id: food-wars-033
 title: 'Six tests de pause/verrou échouent sous Linux : le socket « mort » des tests se ferme dès le premier _process'
 type: bug
-status: testing
+status: review
 priority: medium
 tags: [tests, reseau, presentation, outillage]
 project: food-wars
@@ -112,12 +112,12 @@ dans ce cas est un défaut distinct : voir `food-wars-035`.
 
 ## Acceptance criteria
 
-- [ ] Les six tests passent sous Linux headless, avec et sans contenu compilé
-- [ ] Ils restent capables d'échouer : vérifié en posant le verrou de fin dès la
+- [x] Les six tests passent sous Linux headless, avec et sans contenu compilé
+- [x] Ils restent capables d'échouer : vérifié en posant le verrou de fin dès la
       pause (mutation temporaire), avant de la retirer
-- [ ] Plus aucun test ne dépend du délai de refus d'une connexion TCP (`DEAD_URL`
+- [x] Plus aucun test ne dépend du délai de refus d'une connexion TCP (`DEAD_URL`
       jamais sondé après `room_ready`, ou remplacé par un double)
-- [ ] Aucun code de production modifié pour faire passer ces tests
+- [x] Aucun code de production modifié pour faire passer ces tests
 
 ## Correction (2026-12-15)
 
@@ -196,3 +196,96 @@ instance jamais sondée après `room_ready` ; ils ne dépendent pas du délai de
 
 Aucun défaut réel de pause, reprise ou verrou n'est apparu une fois le banc
 corrigé. Rien de `food-wars-035` ni de `food-wars-036` n'a été touché.
+
+## Vérification (2026-12-15)
+
+Branche `fix/food-wars-033`, correctif `21a50ab`, Godot 4.5.1 headless, Linux 6.8,
+GUT 9.5.0. Vérification indépendante : **les quatre critères tiennent → `review`.**
+
+### Critère 1 — les six tests passent, avec et sans contenu compilé
+
+- Suite complète sans `content/compiled/`, sur `21a50ab` seul : 3 exécutions,
+  **365 / 362 passent / 0 échec / 3 pending** à chaque fois.
+- Avec les tests de vérification ajoutés : 3 exécutions, **376 / 373 / 0 / 3**.
+- Avec contenu compilé (`python3 scripts/build_content.py`, puis
+  `content/compiled/` supprimé) : **376 / 376**.
+- Fichiers isolés (`-gtest=`, deux fois chacun) : `test_end_to_end_match.gd`
+  24/24, `test_food_wars_024_verification.gd` 18/18,
+  `test_food_wars_033_relais_muet.gd` 3/3.
+
+### Critère 2 — les tests savent encore échouer (mutations, toutes retirées)
+
+Chaque mutation appliquée seule, fichiers concernés relancés, puis
+`git checkout` ; `git status` propre après chacune.
+
+| Mutation (production) | Échecs provoqués |
+|---|---|
+| M1 `match.gd` : la pause pose `_ended = true` | 024 : `pause_n_est_pas_un_etat_terminal`, `partie_reste_jouable_apres_la_reprise`, `expiration_de_la_fenetre…` (e2e : 0 — son test de pause ne lit pas le verrou, la vérif 024 le couvre) |
+| M1b `match.gd` : la pause appelle `_on_session_ended` | e2e : `la_pause_ne_met_pas_fin_a_la_partie`, `le_depart_de_l_invite_est_annonce…` ; 024 : les trois de M1 |
+| M2 `match.gd` : la reprise ne lève pas le bandeau de pause | e2e : `le_retour_de_l_invite_est_annonce_dans_le_bandeau` ; 024 : `partie_reste_jouable_apres_la_reprise`, `critere5_les_libelles…` |
+| M2b `net_session.gd` : la reprise ne rediffuse plus (`host_resync` retiré) | 024 : `la_reprise_rediffuse_l_etat_courant_a_l_invite` |
+| M3 `websocket_transport.gd` : `room_closed` (expiration des 30 s) ignoré | e2e : `room_closed_mene_l_hote…`, `l_ecran_de_fin_ne_se_fait_pas_ecraser…` ; 024 : `expiration_de_la_fenetre_apres_la_pause_mene_a_l_ecran_de_fin` |
+| M4 `match_session.gd` : `_process` émet `session_ended` de lui-même | 024 : 9 échecs dont `le_verrou_ne_se_pose_pas_de_lui_meme` ; e2e : 3 |
+| M5 (banc) `SilentRelay.url()` rend `ws://127.0.0.1:9` | exactement les 6 tests du tableau + les 2 garde-fous de `test_food_wars_033_relais_muet.gd` |
+
+M5 confirme que c'est bien le relais qui rend les six tests verts, et que le
+garde-fou du correctif tombe en même temps qu'eux.
+
+### Critère 3 — plus aucune dépendance au délai de refus TCP
+
+Revue de chaque usage de `DEAD_URL` dans `tests/` :
+- `test_lobby_scene.gd` (`room_ready` hôte/invité) : instance isolée hors de
+  l'arbre, jamais sondée ; `l_autoload_ne_garde_aucun_etat_apres_leave` sonde
+  après `leave()` (transport nul).
+- `test_end_to_end_match.gd` / `test_food_wars_024_verification.gd`
+  (`relever021_*`, `relever023_*`, `revue021/023_*`) : aucun `_process`/`poll`, ni
+  `await` entre l'ouverture et `leave()`/`close()`.
+- `test_food_wars_025_*` : refus sans contenu (transport jamais ouvert), ou
+  `room_ready` refusé puis `_process` sur transport relâché (assert_null préalable).
+- `test_food_wars_033_relais_muet.gd` : la contre-épreuve, volontairement.
+Verrouillé désormais par un détecteur statique (test E ci-dessous).
+
+### Critère 4 — aucun code de production modifié
+
+`git diff master...HEAD --stat -- core net presentation scripts project.godot` :
+vide. Les diffs de `test_end_to_end_match.gd` et
+`test_food_wars_024_verification.gd` ne touchent que le commentaire de
+`DEAD_URL`, `_relay` (`before_each`/`after_each`) et l'URL de `_networked_shell()` :
+**aucune assertion modifiée ni retirée**.
+
+### Robustesse du relais muet
+
+- Ordre de démontage : `MatchSession.leave()` puis `_relay.stop()` dans les deux
+  `after_each` ; le garde-fou ferme ses sockets (`close()` / `leave()`).
+- Port et descripteurs : port réutilisable dès `stop()` ; plus d'écoute après
+  `stop()` ; 100 cycles relais + client → aucun descripteur de `/proc/self/fd`
+  en plus.
+- File d'attente : 32 clients sur un seul relais (un test en ouvre au plus 2),
+  500 ms de sondage → aucun ne quitte `STATE_CONNECTING`. Au-delà de la file, le
+  noyau ignore les SYN : le client reste en connexion, il n'est pas refusé.
+- Durée : 2 s de sondage réel (dans la suite) et 15 s (sonde jetable, hors suite)
+  → toujours `STATE_CONNECTING` : pas de délai de poignée de main côté client
+  dans `WebSocketPeer` 4.5.1. 300 `_process` de la coquille de match → pas de verrou.
+- Relais arrêté en cours de test : le socket tombe, et la session hôte se termine
+  par `session_ended(["peer_lost"])` — le chemin de production, donc la
+  contre-épreuve du relais tient.
+- Avertissements de sortie (« 4 resources still in use », ObjectDB leaked) :
+  identiques avant et après l'ajout des tests de vérification ; hors périmètre,
+  déjà présents sur `master`.
+
+### Tests ajoutés
+
+`tests/test_food_wars_033_verification.gd` (11 tests) :
+- A — arrêt du relais ⇒ socket fermé ; arrêt en pleine partie ⇒ `peer_lost` ;
+- B — port libéré, plus d'écoute après `stop()`, 100 cycles sans fuite de descripteur ;
+- C — 32 clients en file d'attente, aucun socket fermé ;
+- D — 2 s de temps réel, 300 ticks de la coquille de match ;
+- E — détecteur statique : aucune fonction de `tests/` ne sonde `DEAD_URL` après
+  `room_ready` ; les deux `_networked_shell()` visent `_relay.url()` (échoue si
+  l'un revient au port mort — vérifié) ; contre-épreuve du détecteur.
+
+Limite connue du détecteur E : il lit chaque fonction isolément ; un helper qui
+ouvrirait `DEAD_URL` pour un appelant qui sonde ne serait vu que pour les deux
+helpers nommés.
+
+Aucun nouveau défaut hors périmètre relevé ; aucun ticket ouvert.
