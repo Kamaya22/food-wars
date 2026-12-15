@@ -141,3 +141,13 @@ Relevés non bloquants :
   `STATE_CLOSED` remet `_peer` à null sans repasser `_ready` à faux.
 - `peer_connected` n'a aucun écouteur en production (seulement des tests) ; la
   reconnexion passe par `peer_rejoined` → `peer_resumed`, non touché.
+
+## Vérification IVVQ groupée (2026-12-15)
+
+Verdict : **validé, reste `done`**. Branche `verif/backlog-2026-12-15` (depuis `master` à `c7ccf70`).
+
+- Trou de revue comblé : test discriminant de réouverture (`tests/test_verification_lot_2026_12_15.gd`). Un handler de `room_ready` ferme puis rouvre : aucun `peer_connected`, le snapshot en file sur l'ancien socket n'est pas dépilé, le nouveau socket est conservé et envoie sa propre trame `create`.
+- Mutation (transport d'avant le correctif) : ce test tombe (`peer_connected` émis `["guest"]`), là où l'ancien test de 036 passait.
+- Toutes les parties d'intégration passent par la vraie boucle `poll()` sans erreur moteur.
+
+Suite complète : 3 passages sans contenu compilé (Scripts 57 = `ls tests/test_*.gd`, 461 tests, 458 réussis, 0 échec, 3 en attente) ; 1 passage avec contenu compilé (461/461) ; relais 11/11.

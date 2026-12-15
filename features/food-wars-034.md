@@ -165,3 +165,12 @@ Verdict : **validé → done**. Revue de `git diff master...HEAD` (HEAD `df27c40
 - Le motif de `session_ended` commence toujours par « contenu absent : » pour tout échec (`presentation/match_session.gd:20,92`). Peu visible : le lobby grise les boutons dès que le contenu est injouable, ce motif n'atteint l'écran que par `_on_room_ready` ou un appel programmatique. À traiter dans un ticket séparé (renommer le motif et ajuster `_assert_human_readable` de 025).
 - Un chemin qui est un dossier est classé MISSING (`file_exists` faux) : comportement antérieur, acceptable.
 - `.uid` de `test_food_wars_032_garde_assertions.gd` : ménage sans effet fonctionnel, accepté.
+
+## Vérification IVVQ groupée (2026-12-15)
+
+Verdict : **validé, reste `done`**. Branche `verif/backlog-2026-12-15` (depuis `master` à `c7ccf70`).
+
+- Critères revérifiés sur `master` intégré : `test_food_wars_034_diagnostic.gd`, `test_food_wars_025_verification.gd` et `test_food_wars_025_contenu_absent.gd` verts, cas illisible non `pending` (compte non root).
+- La ligne console du smoke E2E (« Contenu injouable (…) : fichier introuvable ») est le `push_error` de `GameContent.load_result`, distinct du libellé du lobby et hors des critères de 034 (qui ne visent que la raison et le préfixe du lobby). Filé avec le motif `session_ended` « contenu absent » déjà relevé en revue : **food-wars-040**.
+
+Suite complète : 3 passages sans contenu compilé (Scripts 57 = `ls tests/test_*.gd`, 461 tests, 458 réussis, 0 échec, 3 en attente) ; 1 passage avec contenu compilé (461/461) ; relais 11/11.

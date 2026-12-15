@@ -147,3 +147,14 @@ Non bloquant :
   Hors du déclencheur du ticket (ids de contenu toujours chaînes), `str(id)` serait plus robuste.
 - `test_retirer_le_creneau_apres_l_inconnu_vise_le_bon_index` est en partie tautologique
   (`remove_action(p)["index"] == p`) ; il ne passe pas par `planning_screen.gd`.
+
+## Vérification IVVQ groupée (2026-12-15)
+
+Verdict : **validé, reste `done`**. Branche `verif/backlog-2026-12-15` (depuis `master` à `c7ccf70`).
+
+- Trou de revue comblé : contenu réellement désaccordé (l'hôte connaît `safran` et `flamber`, pas l'invité) dans une partie réseau (`tests/test_verification_lot_2026_12_15_integration.gd`). L'écran de l'invité survit, affiche `safran (inconnu)` à sa place, la ligne inconnue n'est pas sautée, et l'écran d'exécution survit à `flamber`.
+- Chemin du clic, non tautologique : les clics sur les lignes AFFICHÉES « Sucre » (après l'inconnu) et « 2. Cuire » produisent des intentions dont l'index, lu sur le fil, désigne `sucre` et `cuire` dans l'état de l'hôte.
+- Mutation (ligne inconnue sautée) : le test tombe.
+- Hors critères, relevé à cette occasion : l'hôte refuse TOUT retrait venu de l'invité (« forme: index entier requis », l'index arrive en flottant après JSON). Défaut antérieur, indépendant des ids inconnus : **food-wars-039**.
+
+Suite complète : 3 passages sans contenu compilé (Scripts 57 = `ls tests/test_*.gd`, 461 tests, 458 réussis, 0 échec, 3 en attente) ; 1 passage avec contenu compilé (461/461) ; relais 11/11.

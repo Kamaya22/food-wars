@@ -95,3 +95,13 @@ Contrôles :
 - Placement : ajouter des tests à `test_lobby_scene.gd` (fichier de vérification compté par `test_presentation_plan4_contract.gd`) imposait de réaligner le plan — fichier séparé justifié.
 
 Non bloquant : le test Godot « rejoint la partie » injecte `room_ready` au lieu de passer par un vrai relais ; `toUpperCase()` Unicode accepte quelques équivalences exotiques (`ſ`→`S`) sans risque de collision.
+
+## Vérification IVVQ groupée (2026-12-15)
+
+Verdict : **validé, reste `done`**. Branche `verif/backlog-2026-12-15` (depuis `master` à `c7ccf70`).
+
+- Partie réseau réelle (`tests/test_verification_lot_2026_12_15_integration.gd`) : le code saisi `  wok7 ` dans le VRAI lobby arrive au relais en `WOK7` et apparie hôte et invité. Le relais du banc (`tests/fixtures/pair_relay.gd`) cherche le code tel quel, sans normalisation : c'est donc bien la moitié lobby qui est prouvée.
+- Smoke E2E réel (relais Node + deux processus `scripts/net_smoke.gd`) : codes `WQDS` puis `4WVR` donnés à l'invité en minuscules (`wqds`, `4wvr`) → appariement, match joué jusqu'à FINISHED, sorties 0. Moitié relais prouvée (net_smoke ne normalise pas). `zzzz` → `ERREUR RELAIS: unknown_code`.
+- Mutation (`to_upper()` retiré du lobby) : le test d'intégration tombe (`unknown_code`).
+
+Suite complète : 3 passages sans contenu compilé (Scripts 57 = `ls tests/test_*.gd`, 461 tests, 458 réussis, 0 échec, 3 en attente) ; 1 passage avec contenu compilé (461/461) ; relais 11/11.

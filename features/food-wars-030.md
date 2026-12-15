@@ -176,3 +176,13 @@ historique, montre toujours le test supprimé dans le code de T7.
 
 Vérification IVVQ regroupée en fin de lot (run backlog du 2026-12-15) : le ticket
 passe directement en revue de code.
+
+## Vérification IVVQ groupée (2026-12-15)
+
+Verdict : **validé, reste `done`**. Branche `verif/backlog-2026-12-15` (depuis `master` à `c7ccf70`).
+
+- `player_order` arrive en `Array` `["host", "guest"]` chez l'invité par le vrai fil, des deux côtés de l'UI (`tests/test_verification_lot_2026_12_15_integration.gd`).
+- Table à trois (le relais n'apparie que deux joueurs) : hôte `zz` et invités `mm`, `aa` sur un transport en mémoire qui fait passer chaque message par `Protocol.serialize`/`deserialize`, à travers les vraies `NetSession`. Chez `aa` : clés de `opponents` triées `[mm, zz]`, mais `opponent_ids` et `opponent_rows` suivent la table `[zz, mm]`, et `card_playable` rend le verdict du cœur dans les deux sens.
+- Mutation (`player_order` retiré de `get_view`) : les 3 tests d'intégration tombent.
+
+Suite complète : 3 passages sans contenu compilé (Scripts 57 = `ls tests/test_*.gd`, 461 tests, 458 réussis, 0 échec, 3 en attente) ; 1 passage avec contenu compilé (461/461) ; relais 11/11.
