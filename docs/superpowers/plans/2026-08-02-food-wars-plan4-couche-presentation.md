@@ -1,3 +1,17 @@
+---
+type: plan
+date: 2026-08-02
+milestone: [M5]
+aliases: [Plan 4]
+tags: [food-wars/plan]
+spec: "[[2026-08-02-food-wars-presentation-design]]"
+features:
+  - "[[food-wars-020]]"
+  - "[[food-wars-021]]"
+  - "[[food-wars-022]]"
+  - "[[food-wars-023]]"
+  - "[[food-wars-024]]"
+---
 # Plan 4 — Couche de présentation Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
@@ -15,7 +29,7 @@
 - **`core/` n'est pas modifié.** Aucun `Node`, aucun `get_tree()`, aucun `.tscn` n'y apparaît. Vérification : `grep -rn "extends Node\|get_tree\|\.tscn" core/` doit rester muet.
 - **`presentation/match_session.gd` est le seul fichier de `presentation/` autorisé à toucher le *moteur* et le *transport*** : `GameCore`, une instance de `GameState`, `NetSession`, `Protocol`, `Reconciler`, `InMemoryTransport`, `WebSocketTransport`. Vérification : `grep -rln "GameCore\|NetSession\|Protocol\.\|Reconciler\|Transport" presentation/` ne doit remonter que `presentation/match_session.gd`.
 - En revanche, le **vocabulaire pur** de `core/` et `content/` est librement utilisable partout dans `presentation/` : `Intents.*`, `Stats.KEYS`, l'énumération `GameState.Phase`, `ContentDB`, `IngredientRes`, `ActionRes`, `CardRes`. Ce sont des constantes et des types de données sans comportement — le contrat que la vue transporte déjà (`view["phase"]` est un `int` de `GameState.Phase`). Interdire cette vocabulaire obligerait à le recopier, donc à le laisser dériver.
-- Les changements de `net/` sont **strictement additifs** : les 184 tests Godot existants restent verts, aucun n'est réécrit.
+- Les changements de `net/` sont **strictement additifs** : les 273 tests Godot existants restent verts, aucun n'est réécrit.
 - **Grey-box** : uniquement des `Control` natifs (`Button`, `Label`, `LineEdit`, `ItemList`, `VBoxContainer`, `HBoxContainer`, `PanelContainer`). Zéro asset, zéro `Theme`, zéro animation.
 - Le script d'autoload **ne porte pas** de `class_name MatchSession` : Godot 4 refuse qu'une classe globale porte le nom d'un autoload. Les tests le chargent par chemin (`preload("res://presentation/match_session.gd")`).
 - Les vues de test sont **toujours** construites via `GameCore.get_view()` sur un état réel, jamais écrites à la main.
@@ -129,7 +143,7 @@ Expected : PASS (2 tests). Le second test exerce volontairement le chemin d'erre
 - [ ] **Step 5: Lancer la suite complète (aucune régression)**
 
 Run : `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 186 tests (184 + 2).
+Expected : « All tests passed! », 275 tests (273 + 2).
 
 - [ ] **Step 6: Commit**
 
@@ -251,7 +265,7 @@ ne rien y toucher.
 - [ ] **Step 6: Lancer la suite complète (le changement est additif)**
 
 Run : `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 189 tests.
+Expected : « All tests passed! », 278 tests.
 
 - [ ] **Step 7: Commit**
 
@@ -509,7 +523,7 @@ Expected : PASS (7 tests).
 - [ ] **Step 5: Lancer la suite complète**
 
 Run : `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 196 tests.
+Expected : « All tests passed! », 285 tests.
 
 - [ ] **Step 6: Commit**
 
@@ -754,7 +768,7 @@ script = ExtResource("1_match")
 L'autoload est désormais instancié dans **tous** les runs, y compris GUT : il charge le contenu compilé au démarrage.
 
 Run : `godot --headless --import` puis `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 196 tests. Si `content/compiled/content.json` manque, `tests/test_game_content.gd` bascule en `pending()` sur son premier cas — lancer alors `python scripts/build_content.py`.
+Expected : « All tests passed! », 285 tests. Si `content/compiled/content.json` manque, `tests/test_game_content.gd` bascule en `pending()` sur son premier cas — lancer alors `python scripts/build_content.py`.
 
 - [ ] **Step 6: Vérification manuelle**
 
@@ -1178,7 +1192,7 @@ Expected : PASS (11 tests).
 - [ ] **Step 9: Suite complète**
 
 Run : `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 213 tests.
+Expected : « All tests passed! », 302 tests.
 
 - [ ] **Step 10: Commit**
 
@@ -1375,7 +1389,7 @@ func _screen_for(phase: int) -> Control:
 - [ ] **Step 3: Importer et vérifier que la suite reste verte**
 
 Run : `godot --headless --import` puis `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 213 tests (aucun test nouveau — l'écran est du câblage, sa logique est déjà couverte par T5).
+Expected : « All tests passed! », 302 tests (aucun test nouveau — l'écran est du câblage, sa logique est déjà couverte par T5).
 
 - [ ] **Step 4: Vérification manuelle**
 
@@ -1876,7 +1890,7 @@ static func _opponent_dish(view: Dictionary) -> Dictionary:
 
 Run : `godot --headless --import` puis
 `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 305 tests.
+Expected : « All tests passed! », 325 tests.
 
 - [ ] **Step 8: Commit**
 
@@ -2108,7 +2122,7 @@ func _screen_for(phase: int) -> Control:
 - [ ] **Step 4: Importer et vérifier que la suite reste verte**
 
 Run : `godot --headless --import` puis `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 305 tests.
+Expected : « All tests passed! », 325 tests.
 
 - [ ] **Step 5: Vérification manuelle**
 
@@ -2228,7 +2242,7 @@ la même phrase.
 - [ ] **Step 2: Vérifier que la suite reste verte**
 
 Run : `godot --headless --import` puis `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit`
-Expected : « All tests passed! », 305 tests.
+Expected : « All tests passed! », 325 tests.
 
 - [ ] **Step 3: Étendre la checklist manuelle**
 
@@ -2329,15 +2343,15 @@ git commit -m "feat(presentation): bandeaux de panne, retour au lobby, checklist
 
 Soit **52 tests neufs**, répartis par tâche : T1 +2 · T2 +3 · T3 +7 · T4 +0 · T5 +17 ·
 T6 +0 · T7 +23 · T8 +0 · T9 +0. Cumuls attendus à la fin de chaque tâche :
-**255 · 258 · 265 · 265 · 282 · 282 · 305 · 305 · 305**.
+**275 · 278 · 285 · 285 · 302 · 302 · 325 · 325 · 325**.
 
-**Total attendu en fin de plan : 305 tests Godot** (253 au départ + 52), plus les 9 tests Node du relais, inchangés.
+**Total attendu en fin de plan : 325 tests Godot** (273 au départ + 52), plus les 9 tests Node du relais, inchangés.
 
-Le point de départ est 253 et non 129 : les vérifications IVVQ ont ajouté six fichiers
+Le point de départ est 273 et non 129 : les vérifications IVVQ ont ajouté sept fichiers
 que **le plan ne produit pas**, et dont l'effectif entre donc dans le point de départ et
 jamais dans les deltas —
 
-- `tests/test_presentation_plan4_contract.gd` (**39 tests**, ticket 020) : fige les
+- `tests/test_presentation_plan4_contract.gd` (**41 tests**, ticket 020) : fige les
   hypothèses de ce plan sur `core/` et `net/`, et la couverture des critères de 022 et 023
   par les tâches qui les servent ;
 - `tests/test_lobby_scene.gd` (**16 tests**, ticket 021) : couvre le câblage des scènes du
@@ -2356,9 +2370,17 @@ jamais dans les deltas —
   n'actionnant que les signaux qu'émettent les vrais gestes de souris, les trames
   `peer_left` / `peer_rejoined` / `host_left` / `room_closed` du relais suivies jusqu'au
   texte affiché, et les quatre relevés de revue reportés sur 024 (session périmée,
-  cycle de références des transports, frontière de `presentation/`, fermeture de socket).
+  cycle de références des transports, frontière de `presentation/`, fermeture de socket) ;
+- `tests/test_food_wars_024_verification.gd` (**18 tests**, revue du ticket 024) : ce que le
+  précédent ne pouvait pas attester lui-même — le duel joué à coups de vrais
+  `InputEventMouseButton` poussés dans un viewport à la taille de la fenêtre livrée (le
+  moteur choisit la cible, donc un widget hors écran ou recouvert fait tomber le test),
+  l'invité qui traverse les trois écrans en suivant un hôte réel, la séquence pause →
+  expiration → écran de fin, et la remesure des deux réserves de revue closes par une sonde
+  de rendu depuis supprimée (fermeture de socket avec session vivante, géométrie de l'écran
+  de planning avec sa contre-épreuve en fenêtre étroite).
 
-Les trois derniers existent parce que T8 et T9 sont déclarées « sans test » et que leur
+Les quatre derniers existent parce que T8 et T9 sont déclarées « sans test » et que leur
 **vérification manuelle** était le SEUL contrôle de plusieurs critères — un presenter juste
 dont personne n'affiche le résultat laisse le critère non satisfait, suite verte et cases
 cochées.
@@ -2368,14 +2390,20 @@ dépôt le prouvait déjà : `tests/test_lobby_scene.gd` l'exerce pour de bon (a
 `await get_tree().process_frame`, contrôle de `current_scene.scene_file_path`, démontage en
 `after_each`). La même recette couvre désormais le bouton de l'écran de jugement et celui de
 l'écran de fin. Ce qui reste hors de portée headless est le **rendu** seul — grisé,
-infobulles, dimensionnement, geste physique du double-clic —, et c'est ce que couvre la
-checklist de `docs/MANUAL-E2E.md`.
+infobulles réellement affichées, lisibilité —, et c'est ce que couvre la checklist de
+`docs/MANUAL-E2E.md`.
+
+Le **geste physique de souris** y figurait aussi : à tort. La revue de 024 l'a exercé sous
+`gut_cmdln` en poussant de vrais `InputEventMouseButton` dans un viewport dimensionné à la
+fenêtre livrée (`Viewport.push_input`) — c'est alors le test de survol du moteur qui désigne
+le widget, donc un bouton hors écran, de taille nulle ou recouvert fait tomber le test. Le
+**dimensionnement** est mesurable pour la même raison, et l'est.
 
 Ces tests doivent rester verts pendant toute l'exécution du plan — sauf ceux qui décrivent
 l'absence de `events_produced`, que la tâche T2 rend caducs et doit mettre à jour en même
 temps qu'elle ajoute le signal.
 
-> Le chiffre 253 est lui-même sous garde :
+> Le chiffre 273 est lui-même sous garde :
 > `test_les_deltas_par_tache_somment_aux_cumuls_annonces` le recalcule à partir de
 > `REFERENCE_TESTS` (129, figé) plus les tests de **tous** les fichiers listés dans
 > `VERIFICATION_TEST_FILES`, comptés à l'exécution, et exige que le plan annonce la même

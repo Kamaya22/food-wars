@@ -1,0 +1,15 @@
+{
+  "userIgnoreFilters": [
+    ".godot/",
+    "addons/",
+    "build/",
+    "content/compiled/",
+    "relay/node_modules/"
+  ],
+  "newFileLocation": "folder",
+  "newFileFolderPath": "docs",
+  "attachmentFolderPath": "docs/assets",
+  "useMarkdownLinks": false,
+  "alwaysUpdateLinks": false,
+  "showFrontmatter": true
+}

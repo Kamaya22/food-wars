@@ -1,3 +1,17 @@
+---
+type: plan
+date: 2026-07-19
+milestone: [M1]
+aliases: [Plan 1]
+tags: [food-wars/plan]
+spec: "[[2026-07-19-food-wars-architecture-design]]"
+features:
+  - "[[food-wars-001]]"
+  - "[[food-wars-002]]"
+  - "[[food-wars-003]]"
+  - "[[food-wars-004]]"
+  - "[[food-wars-005]]"
+---
 # Food Wars — Plan 1 : Fondations données & calcul de plat
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.

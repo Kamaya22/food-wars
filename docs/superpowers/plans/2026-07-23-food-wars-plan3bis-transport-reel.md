@@ -1,3 +1,17 @@
+---
+type: plan
+date: 2026-07-23
+milestone: [M4]
+aliases: [Plan 3-bis]
+tags: [food-wars/plan]
+spec: "[[2026-07-23-food-wars-networking-realtransport-design]]"
+features:
+  - "[[food-wars-015]]"
+  - "[[food-wars-016]]"
+  - "[[food-wars-017]]"
+  - "[[food-wars-018]]"
+  - "[[food-wars-019]]"
+---
 # Plan 3-bis — Transport réseau réel (relais + WebSocket) Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.

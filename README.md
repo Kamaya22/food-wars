@@ -121,6 +121,11 @@ signaux `peer_suspended` / `peer_resumed`.
 
 ## Documentation
 
+Le dépôt s'ouvre tel quel comme coffre **Obsidian**. Le point d'entrée est
+[`docs/Accueil.md`](docs/Accueil.md) : tableaux d'avancement Dataview, diagrammes Mermaid
+et schéma Excalidraw. Les plugins Dataview et Excalidraw sont à installer une fois depuis
+Obsidian ; leurs réglages sont déjà versionnés dans `.obsidian/`.
+
 - [`docs/superpowers/specs/`](docs/superpowers/specs/) — décisions d'architecture et
   design réseau, avec leurs justifications
 - [`docs/superpowers/plans/`](docs/superpowers/plans/) — plans d'implémentation

@@ -1,3 +1,18 @@
+---
+type: plan
+date: 2026-07-19
+milestone: [M2]
+aliases: [Plan 2]
+tags: [food-wars/plan]
+spec: "[[2026-07-19-food-wars-architecture-design]]"
+features:
+  - "[[food-wars-006]]"
+  - "[[food-wars-007]]"
+  - "[[food-wars-008]]"
+  - "[[food-wars-009]]"
+  - "[[food-wars-010]]"
+  - "[[food-wars-011]]"
+---
 # Food Wars — Plan 2 : Cœur de partie & machine à phases
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.

@@ -1,3 +1,17 @@
+---
+type: spec
+date: 2026-07-19
+milestone: [M1, M2]
+aliases: [Spec architecture]
+tags: [food-wars/spec]
+plans:
+  - "[[2026-07-19-food-wars-plan1-fondations-contenu]]"
+  - "[[2026-07-19-food-wars-plan2-coeur-partie-phases]]"
+related:
+  - "[[2026-07-23-food-wars-networking-design]]"
+  - "[[2026-07-23-food-wars-networking-realtransport-design]]"
+  - "[[2026-08-02-food-wars-presentation-design]]"
+---
 # Food Wars — Architecture technique (Godot 4)
 
 - **Date** : 2026-07-19
