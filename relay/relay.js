@@ -36,7 +36,9 @@ class Relay {
     _control(conn, msg) {
         switch (msg.t) {
             case 'create': return this._create(conn);
-            case 'join': return this._join(conn, String(msg.code || ''));
+            // Codes générés en majuscules : on normalise la saisie du client
+            // (défense en profondeur, food-wars-026).
+            case 'join': return this._join(conn, String(msg.code || '').trim().toUpperCase());
             default: return;
         }
     }

@@ -94,7 +94,9 @@ func _on_create_pressed() -> void:
 
 func _on_join_pressed() -> void:
     _status.text = "Connexion au relais…"
-    MatchSession.join_room(_code_input.text.strip_edges(), _url_input.text)
+    # Le relais ne génère que des codes en majuscules ; un code dicté à l'oral est
+    # souvent tapé en minuscules (food-wars-026).
+    MatchSession.join_room(_code_input.text.strip_edges().to_upper(), _url_input.text)
 
 func _on_room_created(code: String) -> void:
     _status.text = "Code de room : %s — en attente de l'adversaire" % code
