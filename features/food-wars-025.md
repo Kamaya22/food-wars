@@ -2,13 +2,13 @@
 id: food-wars-025
 title: 'Contenu compilé absent : le jeu démarre sur un ContentDB vide et « Partie locale » casse en silence'
 type: bug
-status: backlog
+status: testing
 priority: medium
 tags: [presentation, contenu, robustesse]
 project: food-wars
 milestone: M5
 created: '2026-08-02'
-updated: '2026-08-02'
+updated: '2026-12-15'
 due: null
 depends_on: [food-wars-021]
 ---
@@ -99,3 +99,39 @@ un humain qui vient de cloner le dépôt.
    existants passent `pending()` quand le fichier manque, ce qui masque le
    problème plutôt que de le figer).
 
+## Correction (2026-12-15)
+
+**Cause racine.** L'état « contenu injouable » était bien détecté par
+`ContentLoader` (`res.ok == false`) mais jeté par `GameContent.load_db()`, qui ne
+rendait que la `ContentDB` : ni `MatchSession` ni le lobby ne pouvaient le savoir.
+`start_local()` et `_on_room_ready()` passaient alors `_db.match_config == null`
+à `GameCore.start_match()`, pur et non défensif par conception.
+
+**Correctif (presentation/ uniquement, `core/` inchangé).**
+
+- `content/game_content.gd` : nouveau `load_result()` qui rend le `LoadResult`
+  complet (`load_db()` en devient un simple raccourci, toujours bruyant).
+- `presentation/match_session.gd` : `boot_from_file()` (utilisé par `_ready()`)
+  retient les erreurs de chargement, rattachées à la db qu'il a produite ;
+  `content_ready()` / `content_problem()` exposent l'état. `start_local()`,
+  `create_room()` / `join_room()` (avant même d'ouvrir le socket) et
+  `_on_room_ready()` (hôte comme invité) refusent sans contenu jouable :
+  `leave()` puis `session_ended("contenu absent : <raison> — lancer
+  `python scripts/build_content.py`")`.
+- `presentation/scenes/lobby.gd` : au `_ready()`, si le contenu est injouable,
+  le label d'état affiche « Contenu introuvable : … — lancer `python
+  scripts/build_content.py` » et les trois boutons de partie sont désactivés.
+
+**Tests de régression.** `tests/test_food_wars_025_contenu_absent.gd` (11 tests) :
+refus propre de la partie locale, de `create_room` / `join_room`, de `room_ready`
+hôte et invité, conservation de la raison du chargeur, lobby grisé avec
+diagnostic, refus relayé jusqu'au label du lobby.
+
+**Cause 3.** `test_end_to_end_match.gd`, `test_food_wars_024_verification.gd` et
+`test_lobby_scene.gd` pilotent le singleton : ils injectent désormais la fixture
+`MatchContent` en `before_all()` (et rendent la db de boot en `after_all()`),
+comme le faisaient déjà les suites d'écrans. Le test d'autoload de
+`test_lobby_scene.gd` ne passe plus `pending()` sans `content.json` : il fige
+l'état « injouable » retenu au boot. Suite : 336 tests, seuls restent en échec
+les 6 tests de pause/verrou de food-wars-024 (problème distinct, préexistant),
+avec ou sans contenu compilé.

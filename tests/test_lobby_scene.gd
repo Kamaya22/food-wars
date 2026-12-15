@@ -28,6 +28,23 @@ const MATCH_SESSION_SCRIPT := "res://presentation/match_session.gd"
 # et on ne sonde jamais ce socket (on injecte les trames à la main).
 const DEAD_URL := "ws://127.0.0.1:9"
 
+# Contenu : la FIXTURE (tests/fixtures/), comme le reste de la suite. L'autoload a
+# chargé le contenu de production dans son _ready() ; sur un clone frais
+# (content/compiled/ gitignoré) c'est une ContentDB vide, que MatchSession refuse
+# désormais de jouer (food-wars-025). Ces tests portent sur l'aiguillage des
+# écrans, pas sur le contenu réel : ils ne doivent pas dépendre d'un fichier
+# généré. On rend l'état de boot intact aux suites suivantes.
+var _prod_db: ContentDB = null
+var _prod_problem: String = ""
+
+func before_all():
+    _prod_db = MatchSession.db()
+    _prod_problem = MatchSession.content_problem()
+    MatchSession.boot(MatchContent.db())
+
+func after_all():
+    MatchSession.boot(_prod_db)
+
 func after_each():
     # Le singleton est partagé par tout le run : on le rend inerte après usage,
     # sinon son _process() continuerait à sonder un socket mort à chaque frame.
@@ -93,11 +110,18 @@ func test_l_autoload_match_session_est_actif_et_charge_le_contenu_de_production(
     assert_not_null(node, "le nœud autoload doit exister sous /root")
     # _ready() charge le contenu compilé. Non nul même si le fichier manque :
     # ContentLoader rend toujours une ContentDB (vide) plutôt que null.
-    assert_not_null(node.db(), "_ready() a produit une ContentDB, jamais null")
+    # Ce que _ready() a chargé est mis de côté dans before_all(), avant l'injection
+    # de la fixture.
+    assert_not_null(_prod_db, "_ready() a produit une ContentDB, jamais null")
     if not FileAccess.file_exists(GameContent.CONTENT_PATH):
-        pending("content.json non généré (dossier gitignoré) — lancer python scripts/build_content.py")
+        # Clone frais (food-wars-025) : l'état « injouable » est FIGÉ, plus masqué
+        # par un pending() — le boot doit l'avoir retenu, avec sa raison.
+        assert_null(_prod_db.match_config, "aucune config de match sans content.json")
+        assert_string_contains(_prod_problem, "fichier introuvable",
+            "la raison du chargeur survit jusqu'à MatchSession")
         return
-    assert_gt(node.db().ingredients.size(), 0, "le contenu de production est chargé au boot")
+    assert_eq(_prod_problem, "", "le contenu compilé se charge sans erreur")
+    assert_gt(_prod_db.ingredients.size(), 0, "le contenu de production est chargé au boot")
 
 # --- Chargement du contenu de production (ce que le lobby a dans les mains) ---
 

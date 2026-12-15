@@ -31,6 +31,21 @@ const MATCH_SESSION_SCRIPT := "res://presentation/match_session.gd"
 # et on ne sonde jamais ce socket (on injecte les trames à la main).
 const DEAD_URL := "ws://127.0.0.1:9"
 
+# Contenu : la FIXTURE (tests/fixtures/), comme le reste de la suite. L'autoload a
+# chargé le contenu de production dans son _ready() ; sur un clone frais
+# (content/compiled/ gitignoré) c'est une ContentDB vide, que MatchSession refuse
+# désormais de jouer (food-wars-025). Ces tests portent sur l'aiguillage des
+# écrans, pas sur le contenu réel : ils ne doivent pas dépendre d'un fichier
+# généré. On rend l'état de boot intact aux suites suivantes.
+var _prod_db: ContentDB = null
+
+func before_all():
+    _prod_db = MatchSession.db()
+    MatchSession.boot(MatchContent.db())
+
+func after_all():
+    MatchSession.boot(_prod_db)
+
 func after_each():
     MatchSession.leave()
     var tree := get_tree()
