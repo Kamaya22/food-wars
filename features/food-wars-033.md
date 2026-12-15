@@ -2,7 +2,7 @@
 id: food-wars-033
 title: 'Six tests de pause/verrou échouent sous Linux : le socket « mort » des tests se ferme dès le premier _process'
 type: bug
-status: review
+status: done
 priority: medium
 tags: [tests, reseau, presentation, outillage]
 project: food-wars
