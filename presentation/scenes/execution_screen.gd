@@ -62,6 +62,11 @@ func _ready() -> void:
     MatchSession.events_received.connect(_on_events_received)
 
 func _on_events_received(events: Array) -> void:
+    show_events(events)
+
+# Aussi appelé par la coquille, qui remet à l'écran fraîchement monté les
+# événements du tick qui l'a monté (food-wars-029).
+func show_events(events: Array) -> void:
     for line in ExecutionPresenter.event_lines(events):
         _events.add_item(line)
         _events.ensure_current_is_visible()

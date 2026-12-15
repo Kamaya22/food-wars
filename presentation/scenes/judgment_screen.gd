@@ -7,6 +7,7 @@ var _outcome: Label
 var _lines: Label
 var _dishes: ItemList
 var _breakdown: ItemList
+var _events: ItemList
 var _last_signature: String = ""
 
 func _init() -> void:
@@ -39,6 +40,18 @@ func _build() -> void:
     _breakdown.size_flags_vertical = Control.SIZE_EXPAND_FILL
     root.add_child(_breakdown)
 
+    # Journal des événements du hasard (food-wars-029). Le cœur n'en tire pas en
+    # jugement, mais un événement tiré sur le DERNIER tick d'exécution arrive dans
+    # la même frame que la bascule : l'écran d'exécution qui l'aurait journalisé
+    # est détruit aussitôt. La coquille le remet donc ici — c'est d'ailleurs un
+    # fait qui a touché le plat jugé.
+    var l3 := Label.new()
+    l3.text = "Événements"
+    root.add_child(l3)
+    _events = ItemList.new()
+    _events.custom_minimum_size = Vector2(0, 60)
+    root.add_child(_events)
+
     # Critère « retour au menu / rejouer depuis l'écran de fin » (food-wars-023).
     # Il vit ici, sur l'écran de fin, et non sur le bouton générique « Quitter »
     # de la coquille ajouté en T9 : celui-là sert à abandonner en cours de partie.
@@ -46,6 +59,14 @@ func _build() -> void:
     back.text = "Retour au menu"
     back.pressed.connect(_on_back_pressed)
     root.add_child(back)
+
+func _ready() -> void:
+    MatchSession.events_received.connect(show_events)
+
+func show_events(events: Array) -> void:
+    for line in ExecutionPresenter.event_lines(events):
+        _events.add_item(line)
+        _events.ensure_current_is_visible()
 
 func refresh(view: Dictionary) -> void:
     var sig := ViewSignature.of(view)

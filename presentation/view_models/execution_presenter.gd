@@ -66,8 +66,9 @@ static func _dish_text(dish: Dictionary) -> String:
 # Critère « événements aléatoires annoncés à l'écran » (food-wars-023).
 # EventScheduler produit {"type": "event_fired", "event_id", "description"} ;
 # `description` porte déjà le display_name lisible, aucune traduction à faire.
-# Les autres types d'événements sont ignorés : l'écran d'exécution n'annonce que
-# ce qui tombe du hasard, pas les coups joués.
+# Les autres types d'événements sont ignorés : on n'annonce que ce qui tombe du
+# hasard, pas les coups joués. Partagé par les trois écrans de phase : le cœur
+# tire des événements en planning comme en exécution (food-wars-029).
 static func event_lines(events: Array) -> Array:
     var lines: Array = []
     for e in events:

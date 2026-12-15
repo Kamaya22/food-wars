@@ -13,6 +13,7 @@ var _hand: ItemList
 var _dish: Label
 var _ready_btn: Button
 var _rejection: Label
+var _events: ItemList
 # Péremption locale du refus (food-wars-027) : signature de la vue au moment du
 # refus, et nombre de refus consécutifs au même motif.
 var _rejection_signature: String = ""
@@ -70,6 +71,17 @@ func _build() -> void:
     _dish = Label.new()
     root.add_child(_dish)
 
+    # Journal des événements du hasard (food-wars-029). Le cœur tire aussi des
+    # événements en PLANNING (`trigger_window: planning`) et leurs effets touchent
+    # le plat : sans ce journal, `_dish` changeait sans motif affiché. Même ligne
+    # « ⚡ … » que l'écran d'exécution, produite par ExecutionPresenter.event_lines.
+    var l_events := Label.new()
+    l_events.text = "Événements"
+    root.add_child(l_events)
+    _events = ItemList.new()
+    _events.custom_minimum_size = Vector2(0, 60)
+    root.add_child(_events)
+
     _ready_btn = Button.new()
     _ready_btn.text = "Je suis prêt"
     _ready_btn.pressed.connect(_on_ready_pressed)
@@ -79,10 +91,18 @@ func _ready() -> void:
     MatchSession.events_received.connect(_on_events_received)
 
 func _on_events_received(events: Array) -> void:
+    show_events(events)
     for e in events:
         if String(e.get("type", "")) == "intent_rejected":
             _show_rejection(String(e.get("reason", "")))
             return
+
+# Point d'entrée commun aux trois écrans de phase : la coquille y remet les
+# événements tirés sur le tick qui a monté cet écran (food-wars-029).
+func show_events(events: Array) -> void:
+    for line in ExecutionPresenter.event_lines(events):
+        _events.add_item(line)
+        _events.ensure_current_is_visible()
 
 # Un second refus au même motif, le premier encore affiché, doit CHANGER l'écran :
 # sans compteur, le joueur ne saurait pas que son nouveau geste a été refusé.

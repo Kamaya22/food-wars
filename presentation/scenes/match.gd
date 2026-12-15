@@ -26,13 +26,19 @@ var _slot: VBoxContainer
 var _screen: Control = null
 var _screen_phase: int = -1
 var _ended: bool = false
+# Événements du hasard reçus depuis la dernière vue (food-wars-029). Voir
+# `_on_events_received`.
+var _pending_events: Array = []
 
 func _ready() -> void:
     _build()
     MatchSession.view_updated.connect(_on_view_updated)
     # La coquille ne porte que l'état du LIEN réseau. Les rejets d'Intention et les
     # événements de jeu appartiennent aux écrans de phase : mélanger les deux ferait
-    # clignoter une règle de jeu dans un bandeau de panne.
+    # clignoter une règle de jeu dans un bandeau de panne. Elle écoute pourtant
+    # `events_received`, mais n'en AFFICHE rien : elle ne fait que relayer à l'écran
+    # qu'elle monte (food-wars-029).
+    MatchSession.events_received.connect(_on_events_received)
     MatchSession.session_paused.connect(_on_session_paused)
     MatchSession.session_resumed.connect(_on_session_resumed)
     MatchSession.session_ended.connect(_on_session_ended)
@@ -81,8 +87,25 @@ func _on_view_updated(view: Dictionary) -> void:
     if phase != _screen_phase:
         _screen_phase = phase
         _swap_screen(_screen_for(phase))
+        if _screen != null and _screen.has_method("show_events"):
+            _screen.show_events(_pending_events)
+    _pending_events = []
     if _screen != null and _screen.has_method("refresh"):
         _screen.refresh(view)
+
+# Un événement est émis AVANT la vue du même tick, des deux côtés de la couture
+# (hôte : `_broadcast` puis `view_updated` ; invité : trame d'événements puis
+# snapshot). Sur le tick qui change de phase, il tombe donc dans l'écran que la
+# vue va détruire : affiché zéro frame. La coquille garde les `event_fired` reçus
+# depuis la dernière vue et les remet à l'écran qu'elle vient de monter ; sans
+# bascule, l'écran en place les a déjà affichés et on les oublie. Seul le hasard
+# est relayé : rejouer un refus d'Intention sur un nouvel écran serait faux.
+func _on_events_received(events: Array) -> void:
+    if _ended:
+        return
+    for e in events:
+        if String(e.get("type", "")) == "event_fired":
+            _pending_events.append(e)
 
 # FINISHED réutilise l'écran de jugement : le verdict reste lisible après la fin du
 # minuteur, et c'est là que vit le bouton « Retour au menu ».
