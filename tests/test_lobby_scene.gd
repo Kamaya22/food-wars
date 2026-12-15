@@ -162,8 +162,11 @@ func test_critere3_le_code_saisi_est_envoye_au_relais_dans_la_trame_join():
     lobby._code_input.text = "  wok7  "     # espaces parasites d'un copier-coller
     _find_button(lobby, "Rejoindre").pressed.emit()
     assert_eq(lobby._status.text, "Connexion au relais…")
-    assert_eq(_transport()._pending_control, {"t": "join", "code": "wok7"},
-        "le code saisi est nettoyé puis transmis au relais")
+    # food-wars-026 : le relais ne génère que des codes en majuscules ; la saisie
+    # est nettoyée PUIS mise en majuscules, un code dicté à l'oral et tapé en
+    # minuscules désigne la même room.
+    assert_eq(_transport()._pending_control, {"t": "join", "code": "WOK7"},
+        "le code saisi est nettoyé, mis en majuscules, puis transmis au relais")
 
 func test_critere3_l_erreur_du_relais_est_affichee_dans_le_lobby():
     var lobby := _lobby()

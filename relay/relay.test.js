@@ -137,3 +137,26 @@ test('déconnexion hôte : l\'invité reçoit host_left et la room disparaît', 
     assert.strictEqual(guest.last().t, 'host_left');
     assert.strictEqual(r.rooms.has(code), false);
 });
+
+// food-wars-026 : défense en profondeur. Le client normalise la saisie, mais le
+// relais ne génère que des codes en majuscules : il accepte donc aussi un code
+// en minuscules ou entouré d'espaces, quel que soit le client.
+test('join accepte un code en minuscules et entouré d\'espaces', () => {
+    const r = newRelay();
+    const host = fakeConn(), guest = fakeConn();
+    r.onConnect(host); r.onMessage(host, JSON.stringify({ t: 'create' }));
+    assert.strictEqual(host.last().code, 'WOK0');
+    r.onConnect(guest); r.onMessage(guest, JSON.stringify({ t: 'join', code: ' wok0 ' }));
+    assert.strictEqual(guest.last().t, 'room_ready');
+    assert.strictEqual(guest.last().role, 'guest');
+    assert.strictEqual(host.last().t, 'room_ready');
+});
+
+test('join sur un code inexistant en minuscules renvoie toujours unknown_code', () => {
+    const r = newRelay();
+    const host = fakeConn(), guest = fakeConn();
+    r.onConnect(host); r.onMessage(host, JSON.stringify({ t: 'create' }));
+    r.onConnect(guest); r.onMessage(guest, JSON.stringify({ t: 'join', code: 'zzzz' }));
+    assert.strictEqual(guest.last().t, 'error');
+    assert.strictEqual(guest.last().reason, 'unknown_code');
+});
