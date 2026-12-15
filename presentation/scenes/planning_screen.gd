@@ -13,6 +13,11 @@ var _hand: ItemList
 var _dish: Label
 var _ready_btn: Button
 var _rejection: Label
+# Péremption locale du refus (food-wars-027) : signature de la vue au moment du
+# refus, et nombre de refus consécutifs au même motif.
+var _rejection_signature: String = ""
+var _rejection_reason: String = ""
+var _rejection_count: int = 0
 
 var _last_signature: String = ""
 var _view: Dictionary = {}
@@ -41,6 +46,9 @@ func _build() -> void:
     # et `_broadcast` l'envoie aux deux pairs, donc le message peut s'afficher chez
     # l'adversaire. Le corriger demanderait un adressage par destinataire dans
     # `Protocol`.
+    # Péremption (food-wars-027) : le message s'efface au premier `refresh` dont la
+    # signature diffère de celle relevée au moment du refus — l'état a avancé, le
+    # reproche est périmé. Pas de minuterie : rien ne dépend du temps réel.
     _rejection = Label.new()
     root.add_child(_rejection)
 
@@ -73,8 +81,33 @@ func _ready() -> void:
 func _on_events_received(events: Array) -> void:
     for e in events:
         if String(e.get("type", "")) == "intent_rejected":
-            _rejection.text = "Action refusée : %s" % String(e.get("reason", ""))
+            _show_rejection(String(e.get("reason", "")))
             return
+
+# Un second refus au même motif, le premier encore affiché, doit CHANGER l'écran :
+# sans compteur, le joueur ne saurait pas que son nouveau geste a été refusé.
+func _show_rejection(reason: String) -> void:
+    if _rejection.text != "" and reason == _rejection_reason:
+        _rejection_count += 1
+    else:
+        _rejection_reason = reason
+        _rejection_count = 1
+    # Signature de l'état AU MOMENT du refus, lue dans la session et non dans
+    # `_last_signature` : une action valide pas encore redessinée (même frame) ne
+    # doit pas effacer un refus qui lui est postérieur. Chez l'invité, les
+    # événements précèdent le snapshot du même tick : `view()` est donc bien l'état
+    # sur lequel le refus a été prononcé.
+    _rejection_signature = ViewSignature.of(MatchSession.view())
+    var text := "Action refusée : %s" % reason
+    if _rejection_count > 1:
+        text += " (×%d)" % _rejection_count
+    _rejection.text = text
+
+func _clear_rejection() -> void:
+    _rejection.text = ""
+    _rejection_reason = ""
+    _rejection_count = 0
+    _rejection_signature = ""
 
 func _titled_list(parent: Control, title: String) -> ItemList:
     var col := VBoxContainer.new()
@@ -92,6 +125,10 @@ func _titled_list(parent: Control, title: String) -> ItemList:
 func refresh(view: Dictionary) -> void:
     _view = view
     var sig := ViewSignature.of(view)
+    # Avant le court-circuit : ce qui compte est l'écart avec l'état du refus, pas
+    # avec le dernier état dessiné.
+    if _rejection.text != "" and sig != _rejection_signature:
+        _clear_rejection()
     if sig == _last_signature:
         return
     _last_signature = sig
