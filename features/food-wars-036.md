@@ -2,7 +2,7 @@
 id: food-wars-036
 title: "WebSocketTransport.poll() n'est pas réentrant : fermer le socket depuis un handler de signal fait planter la boucle de paquets"
 type: bug
-status: review
+status: done
 priority: low
 tags: [reseau, robustesse]
 project: food-wars
@@ -115,3 +115,29 @@ Suite complète : Scripts 55, 455 tests, 452 réussis, 0 échec, 3 en attente.
 
 Vérification IVVQ regroupée en fin de lot (run backlog du 2026-12-15) : le ticket
 passe directement en revue de code.
+
+## Revue de code (2026-12-15)
+
+Verdict : **done**. Critères d'acceptation : 3/3 vérifiés.
+
+- `room_ready` qui ferme : aucune erreur, boucle arrêtée, `peer_connected` non émis.
+- `room_created`, `message_received`, `relay_error`, `peer_disconnected`,
+  `transport_lost` (ferme, et ferme puis rouvre) : couverts, verts.
+- Non-régression par `poll()` sur un vrai socket (`ScriptedRelay`) : contre-épreuve
+  sur le transport de master : 6 échecs sur 11, comme annoncé.
+
+Suite complète : Scripts 55 (= 55 fichiers `test_*.gd`), 455 tests, 452 réussis,
+0 échec, 3 en attente. Fichier 036 : 5 passages verts, plus 6 passages verts sous
+charge CPU (2 x nproc boucles actives). Les messages « ObjectDB instances leaked » et
+« 16 resources still in use » de fin de suite sont identiques sur master (existaient déjà) ;
+le fichier 036 lancé seul n'en produit aucun.
+
+Relevés non bloquants :
+- `tests/test_food_wars_036_poll_reentrant.gd:178` : le test « handler qui rouvre »
+  (depuis `room_ready`) passe aussi sans le correctif ; il n'affirme ni l'absence
+  de `peer_connected` après réouverture, ni que l'ancien socket n'est plus dépilé
+  (le nouveau socket n'a de toute façon aucun paquet). Garde utile, pas discriminante.
+- `net/websocket_transport.gd:72-81` (antérieur, hors périmètre) : la branche
+  `STATE_CLOSED` remet `_peer` à null sans repasser `_ready` à faux.
+- `peer_connected` n'a aucun écouteur en production (seulement des tests) ; la
+  reconnexion passe par `peer_rejoined` → `peer_resumed`, non touché.
