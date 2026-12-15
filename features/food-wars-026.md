@@ -2,7 +2,7 @@
 id: food-wars-026
 title: "Code de room sensible à la casse : saisi en minuscules, il est refusé"
 type: bug
-status: review
+status: done
 priority: medium
 tags: [presentation, lobby, relais, ergonomie]
 project: food-wars
@@ -75,3 +75,23 @@ Suites : Godot 378 tests, 375 verts, 0 échec, 3 en attente ; relais 11/11.
 
 Vérification IVVQ regroupée en fin de lot (run backlog du 2026-12-15) : le ticket
 passe directement en revue de code.
+
+## Revue (2026-12-15)
+
+Verdict : **done**. Seule barrière avant fusion (IVVQ regroupée en fin de lot).
+
+Critères :
+- Normalisation `strip_edges().to_upper()` avant envoi — OK (`presentation/scenes/lobby.gd:99`).
+- Code en minuscules rejoint la partie — OK (trame `WOK7` + `room_ready` côté lobby ; relais : ` wok0 ` reçoit `room_ready`).
+- Code inexistant → `unknown_code` — OK (lobby et relais).
+- `test_critere3_le_code_saisi_est_envoye_au_relais_dans_la_trame_join` attend `"WOK7"` — OK.
+
+Contrôles :
+- Suites relancées : Godot 378 / 375 verts / 0 échec / 3 en attente ; relais 11/11.
+- Mutation (correctif retiré des deux côtés) : 3 tests Godot et 1 test relais tombent — les tests mordent.
+- Chemins de jointure : lobby normalisé ; `scripts/net_smoke.gd` et la reprise d'un invité passent par `Relay._join`, couverts par la normalisation du relais.
+- Alphabet `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` : majuscules ASCII et chiffres, `toUpperCase()` y est l'identité — aucune confusion possible entre deux codes générés.
+- Pureté du relais : normalisation d'un champ du protocole, aucune règle de jeu.
+- Placement : ajouter des tests à `test_lobby_scene.gd` (fichier de vérification compté par `test_presentation_plan4_contract.gd`) imposait de réaligner le plan — fichier séparé justifié.
+
+Non bloquant : le test Godot « rejoint la partie » injecte `room_ready` au lieu de passer par un vrai relais ; `toUpperCase()` Unicode accepte quelques équivalences exotiques (`ſ`→`S`) sans risque de collision.
