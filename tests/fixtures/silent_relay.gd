@@ -7,7 +7,7 @@ extends RefCounted
 # trame `room_ready` à la main dans `WebSocketTransport._dispatch()`, puis font
 # tourner `MatchSession._process()` — qui SONDE le socket. Pointé vers un port
 # fermé (`ws://127.0.0.1:9`), ce socket se ferme au rythme du système : tout de
-# suite sous Linux (refus immédiat → `peer_disconnected` → `session_ended`),
+# suite sous Linux (refus immédiat → `transport_lost` → `session_ended`),
 # après plusieurs secondes de nouvelles tentatives TCP sous Windows. Les tests de
 # pause et de verrou ne mesuraient alors que la vitesse du refus.
 #

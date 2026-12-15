@@ -49,3 +49,8 @@ func emit_suspended(peer_id: String) -> void:
 
 func emit_resumed(peer_id: String) -> void:
     peer_resumed.emit(peer_id)
+
+# Helper de test : simule la perte de notre propre lien (food-wars-035). `drop()`
+# reste le départ du PAIR, annoncé à l'autre bout ; ceci n'annonce rien au pair.
+func emit_transport_lost() -> void:
+    transport_lost.emit()

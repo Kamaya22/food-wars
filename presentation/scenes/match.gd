@@ -18,6 +18,7 @@ const PHASE_NAMES := {
 const END_REASONS := {
     "host_disconnected": "L'hôte a quitté la partie.",
     "peer_lost": "L'adversaire ne s'est pas reconnecté dans la fenêtre de 30 s.",
+    "relay_lost": "Connexion au relais perdue.",
 }
 
 var _header: Label

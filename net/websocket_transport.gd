@@ -65,8 +65,12 @@ func poll(_delta: float) -> void:
         while _peer.get_available_packet_count() > 0:
             _dispatch(_peer.get_packet().get_string_from_utf8())
     elif state == WebSocketPeer.STATE_CLOSED:
-        if _ready and opponent_id != "":
-            peer_disconnected.emit(opponent_id)
+        # C'est NOTRE socket qui est tombé, pas l'adversaire qui est parti : le
+        # départ de l'adversaire, c'est le relais qui l'annonce (`host_left`,
+        # `room_closed`). Le confondre affichait une fenêtre de 30 s qui n'avait
+        # jamais eu lieu (food-wars-035).
+        if _ready:
+            transport_lost.emit()
         _peer = null
 
 # Traite un message texte reçu (contrôle relais OU message de jeu). Testable sans socket.

@@ -46,6 +46,7 @@ static func create_host(db: ContentDB, state: GameState, transport: ITransport, 
     transport.peer_disconnected.connect(s._on_peer_disconnected)
     transport.peer_suspended.connect(s._on_peer_suspended)
     transport.peer_resumed.connect(s._on_peer_resumed)
+    transport.transport_lost.connect(s._on_transport_lost)
     return s
 
 static func create_guest(db: ContentDB, transport: ITransport, guest_id: String, host_id: String) -> NetSession:
@@ -60,6 +61,7 @@ static func create_guest(db: ContentDB, transport: ITransport, guest_id: String,
     transport.peer_disconnected.connect(s._on_peer_disconnected)
     transport.peer_suspended.connect(s._on_peer_suspended)
     transport.peer_resumed.connect(s._on_peer_resumed)
+    transport.transport_lost.connect(s._on_transport_lost)
     return s
 
 func transport() -> ITransport:
@@ -133,6 +135,11 @@ func _on_peer_disconnected(peer_id: String) -> void:
         session_aborted.emit("host_disconnected")
     elif role == Role.HOST:
         session_aborted.emit("peer_lost")
+
+# TERMINAL, pour les deux rôles : notre propre lien est perdu. Ni `peer_lost` ni
+# `host_disconnected`, qui disent tous deux que c'est l'AUTRE qui est parti.
+func _on_transport_lost() -> void:
+    session_aborted.emit("relay_lost")
 
 func _on_peer_suspended(peer_id: String) -> void:
     session_paused.emit(peer_id)

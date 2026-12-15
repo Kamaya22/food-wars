@@ -6,6 +6,10 @@ signal peer_connected(peer_id: String)
 signal peer_disconnected(peer_id: String)
 signal peer_suspended(peer_id: String)
 signal peer_resumed(peer_id: String)
+# Notre PROPRE lien au relais est tombé (food-wars-035). À ne pas confondre avec
+# `peer_disconnected`, qui annonce le départ de l'ADVERSAIRE : le relais, lui,
+# était encore là pour le dire. Ici, plus personne ne peut rien nous dire.
+signal transport_lost()
 
 # Interface : les implémentations concrètes doivent surcharger send().
 func send(_peer_id: String, _msg: Dictionary) -> void:
