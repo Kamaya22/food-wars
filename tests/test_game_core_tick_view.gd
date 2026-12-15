@@ -43,3 +43,15 @@ func test_view_exposes_dish():
     s.players["p0"].ingredients = ["boeuf"]
     var view := GameCore.get_view(_db, s, "p0")
     assert_eq(int(view.you.dish["umami"]), 5)
+
+# food-wars-030 : la vue porte l'ordre de la table, sous forme d'Array (l'ordre d'un
+# Array survit à JSON, pas celui des clés d'un Dictionary). Toute la table, lecteur
+# compris : c'est une information publique, pas une notion de « joueur local ».
+func test_view_porte_player_order_dans_l_ordre_de_la_table():
+    var s := GameCore.start_match(_db, _db.match_config, 5, ["p0", "zz", "aa"])
+    for viewer in ["p0", "zz", "aa"]:
+        var view := GameCore.get_view(_db, s, viewer)
+        assert_eq(view.get("player_order"), ["p0", "zz", "aa"], "lecteur %s" % viewer)
+    var copy: Array = GameCore.get_view(_db, s, "p0")["player_order"]
+    copy.append("intrus")
+    assert_eq(s.player_order, ["p0", "zz", "aa"], "la vue est une copie, pas l'état")

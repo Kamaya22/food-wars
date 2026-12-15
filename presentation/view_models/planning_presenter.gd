@@ -5,7 +5,7 @@ extends RefCounted
 # Aucun Node, aucun accès à l'état de jeu, aucun accès réseau.
 #
 # Les bornes de partie ne sont pas dans la vue (get_view rend phase,
-# phase_time_left, result, you, opponents) : on les lit dans db.match_config,
+# phase_time_left, result, you, opponents, player_order) : on les lit dans db.match_config,
 # que le client a déjà chargé. Aucune modification de core/ n'est nécessaire.
 
 static func _you(view: Dictionary) -> Dictionary:
@@ -15,6 +15,28 @@ static func _sorted_ids(d: Dictionary) -> Array:
     var ids: Array = d.keys()
     ids.sort()
     return ids
+
+# Ordre des joueurs, valable pour TOUTE la présentation (food-wars-030) : la seule
+# source est `view.player_order`, un Array qui garde l'ordre de la table à travers
+# JSON. L'ordre des clés d'un dictionnaire de la vue (`opponents`, `result.scores`)
+# n'est PAS fiable : vrai chez l'hôte, trié alphabétiquement chez l'invité.
+#
+# Rend `ids` rangés selon player_order. Les ids absents de player_order suivent,
+# dans leur ordre d'origine — y compris tous les ids quand la vue n'a pas de
+# player_order (vue ancienne ou construite à la main) : aucune ligne ne disparaît.
+static func in_table_order(view: Dictionary, ids: Array) -> Array:
+    var out: Array = []
+    for id in view.get("player_order", []):
+        if ids.has(id) and not out.has(id):
+            out.append(id)
+    for id in ids:
+        if not out.has(id):
+            out.append(id)
+    return out
+
+# Adversaires du lecteur, dans l'ordre de la table.
+static func opponent_ids(view: Dictionary) -> Array:
+    return in_table_order(view, (view.get("opponents", {}) as Dictionary).keys())
 
 # Libellé de repli d'un id présent dans la vue mais absent de la ContentDB locale
 # (food-wars-028 : contenus désaccordés entre hôte et invité).
@@ -102,27 +124,18 @@ static func card_playable(view: Dictionary, card: CardRes) -> Dictionary:
     return {"ok": true, "error": ""}
 
 # La cible d'une carte adverse est le premier joueur de la TABLE qui n'est pas le
-# lanceur (CardResolver.target_id itère sur state.player_order). `get_view` construit
-# `opponents` en parcourant ce même player_order, et les dictionnaires Godot gardent
-# leur ordre d'insertion : chez l'hôte, la première clé est donc la bonne cible.
-#
-# LIMITE CONNUE (food-wars-030) : chez l'invité, cette vue a traversé JSON, qui rend
-# les clés triées alphabétiquement. L'ordre de la table est détruit sur le fil, et
-# aucun choix fait ici ne peut être juste des deux côtés — trier était juste chez
-# l'invité et faux chez l'hôte, ne pas trier fait exactement l'inverse. Corriger
-# demande que la vue porte l'ordre des joueurs, donc une modification de get_view.
-#
-# Sans effet sur le jeu tel qu'il est livré : les parties sont en 1v1
-# (["local","dummy"] ou ["host","guest"]), et avec un adversaire unique tout choix le
-# désigne. Le verdict n'est de toute façon qu'un indice d'affichage — l'hôte reste
-# autoritaire et refuse une carte injouable.
-# tests/test_card_playability_equivalence.gd garde le 1v1 à travers le réseau et
-# documente la limite au-delà.
+# lanceur (CardResolver.target_id itère sur state.player_order). La vue porte ce même
+# ordre dans `player_order` : on le suit via opponent_ids, jamais l'ordre des clés de
+# `opponents`, qui est trié chez l'invité (food-wars-030). Verdict identique chez
+# l'hôte et chez l'invité — tests/test_food_wars_030_ordre_joueurs.gd le garde à
+# trois joueurs, à travers le réseau.
+# Le verdict n'est de toute façon qu'un indice d'affichage : l'hôte reste autoritaire
+# et refuse une carte injouable.
 static func _target_of(view: Dictionary, card: CardRes) -> Dictionary:
     if card.target == CardRes.Target.SELF:
         return _you(view)
     var opponents: Dictionary = view.get("opponents", {})
-    var ids: Array = opponents.keys()
+    var ids: Array = opponent_ids(view)
     if ids.is_empty():
         return _you(view)
     return opponents[ids[0]]
