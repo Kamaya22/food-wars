@@ -2,7 +2,7 @@
 id: food-wars-025
 title: 'Contenu compilé absent : le jeu démarre sur un ContentDB vide et « Partie locale » casse en silence'
 type: bug
-status: testing
+status: review
 priority: medium
 tags: [presentation, contenu, robustesse]
 project: food-wars
@@ -135,3 +135,29 @@ comme le faisaient déjà les suites d'écrans. Le test d'autoload de
 l'état « injouable » retenu au boot. Suite : 336 tests, seuls restent en échec
 les 6 tests de pause/verrou de food-wars-024 (problème distinct, préexistant),
 avec ou sans contenu compilé.
+
+## Vérification (2026-12-15)
+
+Vérification indépendante : `tests/test_food_wars_025_verification.gd` (26 tests)
+et la sonde `tests/fixtures/sonde_demarrage_a_froid.gd`, lancée dans un processus
+Godot neuf. Suite complète déroulée dans les deux conditions (Godot 4.5.1, Linux,
+headless).
+
+| Comportement attendu | Résultat |
+|---|---|
+| Sans contenu, « Partie locale » (appel exact du lobby, sur le vrai singleton) refuse sans cascade | OK |
+| Sans contenu, hôte et invité réseau refusent avant le relais, et au `room_ready` | OK |
+| Message lisible via `session_ended`, puis au label du lobby, pour les trois boutons | OK |
+| Lobby sans contenu : état explicite, trois boutons grisés, un vrai clic souris ne lance rien | OK |
+| Contenu valide : boutons actifs, partie locale, hôte et invité démarrent, reprise après refus | OK |
+| Démarrage à froid réel (`_ready()` sur le fichier de production, dans ce processus et dans un processus neuf) | OK |
+| Bords : JSON corrompu, fichier vide, JSON non-objet, `match_config` manquant ou scalaire, validation en échec, fichier illisible, `boot(null)` | OK (refus propre) |
+
+Suite complète : sans contenu compilé 362 tests, 353 OK, 6 KO, 3 en attente ; avec
+contenu compilé 362 tests, 356 OK, 6 KO. Les 6 échecs sont ceux d'avant le correctif
+(pause/verrou de `024`), hors périmètre, cause identifiée dans `food-wars-033`.
+
+Défauts hors périmètre déposés : `food-wars-033` (les 6 échecs : socket « mort » des
+tests refusé tout de suite sous Linux), `food-wars-034` (diagnostic trompeur pour un
+contenu présent mais inutilisable), `food-wars-035` (perte du relais local affichée
+comme un abandon de l'adversaire).
