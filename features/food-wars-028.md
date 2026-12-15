@@ -2,7 +2,7 @@
 id: food-wars-028
 title: "Accès non gardés dans PlanningPresenter : un id de contenu inconnu plante l'écran"
 type: bug
-status: review
+status: done
 priority: medium
 tags: [presentation, planning, contenu, robustesse]
 project: food-wars
@@ -111,3 +111,39 @@ la cause racine de ce ticket. Décision laissée à l'utilisateur.
 
 Vérification IVVQ regroupée en fin de lot (run backlog du 2026-12-15) : le ticket
 passe directement en revue de code.
+
+## Revue (2026-12-15)
+
+Verdict : **done**. Seule barrière avant fusion (IVVQ regroupée en fin de lot).
+
+Critères :
+- `chosen_ingredients` et `timeline_rows` gardés par `has()` comme `hand_rows`, l'écran survit — OK
+  (`presentation/view_models/planning_presenter.gd:50`, `:73`).
+- Comportement explicite et testé (libellé de repli, ligne conservée ; main : carte ignorée) — OK.
+- Test construisant une vue avec un id absent de la db — OK (`tests/test_food_wars_028_ids_inconnus.gd`).
+
+Contrôles :
+- Suite relancée : Scripts 47 (= `ls tests/test_*.gd`), 385 tests, 382 verts, 0 échec, 3 en attente.
+- Mutation (presenters de master + `unknown_label` seul) : 5 tests sur 7 tombent sur
+  « Invalid access to property or key » — les tests mordent.
+- Invariant d'index : `planning_screen.gd:142-149` passe bien la position de l'ItemList à
+  `remove_ingredient` / `remove_action`, et le cœur fait `remove_at(idx)`
+  (`core/game_core.gd:106`, `:126`). `execution_screen.gd` n'émet aucune intention
+  positionnelle (seulement `play_card(card_id)`), la ligne conservée y sert l'alignement du curseur.
+- Budget : `budget_text` lit `budget_left` de la vue (calculé par l'hôte, `core/game_core.gd:97`,
+  `:107`) ; le coût 0 d'un ingrédient inconnu n'entre dans aucun calcul client.
+- Accès restants `db.<table>[...]` dans `presentation/` : tous indexés par des clés de la db
+  elle-même (catalogues, `score_breakdown`) ou déjà gardés — aucun id venu de la vue non gardé.
+- Dépendance `ExecutionPresenter` → `PlanningPresenter.unknown_label` : même couche, fonction
+  statique pure ; `execution_screen.gd` appelle déjà `PlanningPresenter.hand_rows`. Acceptable.
+- Hors périmètre : `features/food-wars-037.md` est un ticket de backlog documentaire, sans code.
+
+Non bloquant :
+- L'écran affiche « <id> (inconnu) (0) » dans le panier (`planning_screen.gd:112`) : le 0 n'est
+  pas le vrai coût chez l'hôte. Sans effet sur le budget restant, mais « (?) » serait plus honnête ;
+  le champ `known` n'est pas encore lu par l'écran.
+- `unknown_label` et le repli font `String(id)` (`planning_presenter.gd:22`, `:51`, `:74`) :
+  un id non chaîne (nombre) planterait encore (`String(42.0)` lève une erreur runtime).
+  Hors du déclencheur du ticket (ids de contenu toujours chaînes), `str(id)` serait plus robuste.
+- `test_retirer_le_creneau_apres_l_inconnu_vise_le_bon_index` est en partie tautologique
+  (`remove_action(p)["index"] == p`) ; il ne passe pas par `planning_screen.gd`.
