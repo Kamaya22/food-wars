@@ -2,7 +2,7 @@
 id: food-wars-033
 title: 'Six tests de pause/verrou échouent sous Linux : le socket « mort » des tests se ferme dès le premier _process'
 type: bug
-status: backlog
+status: testing
 priority: medium
 tags: [tests, reseau, presentation, outillage]
 project: food-wars
@@ -118,3 +118,81 @@ dans ce cas est un défaut distinct : voir `food-wars-035`.
 - [ ] Plus aucun test ne dépend du délai de refus d'une connexion TCP (`DEAD_URL`
       jamais sondé après `room_ready`, ou remplacé par un double)
 - [ ] Aucun code de production modifié pour faire passer ces tests
+
+## Correction (2026-12-15)
+
+Branche `fix/food-wars-033`. **Tests uniquement : aucun fichier de production
+modifié** (`core/`, `net/`, `presentation/` intacts).
+
+### Cause racine
+
+Confirmée telle que décrite plus haut (cause suspectée n°1). Reproduite sur
+`master` (`8a3ec60`) : 362 tests, 6 échecs, exactement les six du tableau. Les
+helpers `_networked_shell()` des deux fichiers ouvraient la session sur
+`ws://127.0.0.1:9` puis les tests appelaient `MatchSession._process()`, qui sonde
+le vrai `WebSocketPeer` : refus immédiat sous Linux → `STATE_CLOSED` →
+`peer_disconnected` → `session_ended("peer_lost")` → verrou de fin. Le test de
+contre-épreuve ajouté (ci-dessous) observe exactement `["peer_lost"]` sur ce port.
+
+### Correctif
+
+Un **relais muet** propre au banc, `tests/fixtures/silent_relay.gd`
+(`class_name SilentRelay`) : un `TCPServer` qui écoute sur `127.0.0.1` (port choisi
+par le système) et n'accepte jamais la connexion. Le noyau termine la poignée de
+main TCP, la requête de mise à niveau WebSocket reste sans réponse : le
+`WebSocketPeer` reste en `STATE_CONNECTING` tant que le relais vit, quel que soit
+le système. C'est l'hypothèse que le banc faisait déjà (« socket présent mais
+inerte »), rendue vraie partout.
+
+Pourquoi ce choix plutôt qu'un double de `WebSocketPeer` ou une couture
+d'injection dans `WebSocketTransport` :
+- `WebSocketPeer` est une classe native dont `poll()` / `get_ready_state()` ne
+  sont pas surchargeables depuis GDScript ; un double aurait exigé une fabrique
+  injectable en production, contraire au critère « aucun code de production
+  modifié » ;
+- c'est le vrai `WebSocketTransport` et le vrai `MatchSession._process()` qui
+  restent exercés, sondage du socket compris — rien n'est court-circuité ;
+- le test garde la main : le socket ne change d'état que si le relais s'arrête.
+
+Branchement : `_networked_shell()` de `tests/test_end_to_end_match.gd` et de
+`tests/test_food_wars_024_verification.gd` vise désormais `_relay.url()` ; un relais
+par test, ouvert en `before_each`, arrêté en `after_each` APRÈS
+`MatchSession.leave()` (la file d'attente du serveur est courte et les connexions
+jamais acceptées l'occupent jusqu'à `stop()`). `DEAD_URL` est conservé pour les
+seuls tests qui ne sondent jamais le socket, avec un commentaire corrigé qui dit
+pourquoi. Aucune assertion des six tests n'a été touchée.
+
+Les autres fichiers qui utilisent `DEAD_URL` (`test_lobby_scene.gd`,
+`test_food_wars_025_*.gd`) ont été passés en revue : leurs appels à `_process()`
+ont lieu sans transport (refus faute de contenu, ou après `leave()`), ou sur une
+instance jamais sondée après `room_ready` ; ils ne dépendent pas du délai de refus.
+
+### Garde-fou de régression
+
+`tests/test_food_wars_033_relais_muet.gd` (3 tests) :
+- `test_le_relais_muet_retient_le_socket_en_connexion_au_fil_des_frames` —
+  60 sondages espacés de temps réel : le socket n'est jamais constaté fermé, reste
+  en `STATE_CONNECTING`, et a bien atteint CE relais (`has_pending_client()`) ;
+- `test_une_session_ouverte_sur_le_relais_muet_ne_se_termine_pas_d_elle_meme` —
+  le chemin exact de `_networked_shell()` (`create_room` + `room_ready` injecté) puis
+  60 `_process()` : aucun `session_ended`, session et socket toujours là ;
+- `test_contre_epreuve_le_port_ferme_met_fin_a_la_session_la_ou_le_refus_est_rapide`
+  — la même mesure sur `ws://127.0.0.1:9` doit observer `["peer_lost"]` sous Linux
+  (preuve que la mesure sait échouer) ; `pending` ailleurs, le délai de refus y
+  étant inconnu.
+
+### Vérifications
+
+- Mutation temporaire (retirée) : `_on_session_paused` de
+  `presentation/scenes/match.gd` pose le verrou de fin → les tests de pause
+  échouent (2 dans `test_end_to_end_match.gd`, 3 dans
+  `test_food_wars_024_verification.gd`). Les tests restent donc capables d'échouer.
+- Suite complète, Linux headless, sans contenu compilé : **365 tests, 362 passent,
+  0 échec, 3 pending** — deux exécutions, résultat identique. Avant : 362 / 353 / 6 / 3.
+- Avec contenu compilé (`python3 scripts/build_content.py`, puis
+  `content/compiled/` supprimé) : **365 / 365**.
+- Les avertissements de fuite à la sortie (« resources still in use ») existaient
+  déjà sur `master` (6 ressources) ; il en reste 4, hors périmètre.
+
+Aucun défaut réel de pause, reprise ou verrou n'est apparu une fois le banc
+corrigé. Rien de `food-wars-035` ni de `food-wars-036` n'a été touché.
