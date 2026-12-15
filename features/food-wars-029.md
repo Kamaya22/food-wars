@@ -2,13 +2,13 @@
 id: food-wars-029
 title: Un événement aléatoire tiré en phase de PLANNING n'est annoncé sur aucun écran
 type: bug
-status: backlog
+status: done
 priority: low
 tags: [presentation, events, planning]
 project: food-wars
 milestone: M5
 created: '2026-08-02'
-updated: '2026-08-02'
+updated: '2026-12-15'
 due: null
 depends_on: [food-wars-023]
 ---
@@ -64,9 +64,9 @@ d'exécution, qui fonctionne. Le trou est ailleurs — en phase de planification
   (T9 : « le bandeau ne porte que l'état du lien réseau ») — à trancher, pas à supposer.
 
 ## Acceptance criteria
-- [ ] Bug no longer reproduces via the steps above
-- [ ] A regression test covering this case is added and passes
-- [ ] No new regressions in related tests
+- [x] Bug no longer reproduces via the steps above
+- [x] A regression test covering this case is added and passes
+- [x] No new regressions in related tests
 
 
 ## Cas voisin — relevé en revue de `food-wars-023`
@@ -82,3 +82,70 @@ premier événement de sa phase.
 
 À traiter avec ce ticket : les deux cas ont la même cause de fond, un événement n'a
 pas de destinataire garanti au moment où il est émis.
+
+## Correction (2026-12-15)
+
+### Cause racine
+Un événement n'avait pas de destinataire garanti au moment où il est émis :
+- en PLANNING, `PlanningScreen._on_events_received` ne traitait que
+  `intent_rejected` (hypothèse 1, issue de la répartition du plan 4, hypothèse 2) ;
+- sur le tick qui change de phase, l'événement est émis **avant** la vue du même
+  tick, des deux côtés de la couture (hôte : `NetSession._broadcast` émet
+  `events_produced` puis `MatchSession._process` émet `view_updated` ; invité :
+  trame `events` puis trame `snapshot`, toutes deux avant `view_updated`). Il est
+  donc journalisé dans l'écran que la vue suivante détruit. Le cas existe aussi
+  à la bascule PLANNING → EXÉCUTION dès qu'un événement fenêtré planning tombe
+  sur le dernier tick.
+
+### Mécanisme retenu : (a), la coquille relaie au nouvel écran
+`match.gd` écoute `events_received`, garde les `event_fired` reçus depuis la
+dernière vue, et, **seulement s'il vient de monter un écran**, les lui remet par
+`show_events(events)` ; le tampon est vidé à chaque vue. Sans bascule, l'écran en
+place les a déjà affichés. Seuls les `event_fired` sont relayés : rejouer un refus
+d'Intention sur un nouvel écran serait faux. Le bandeau reste réservé à l'état du
+lien réseau (T9) : la coquille n'affiche rien, elle aiguille.
+
+Pourquoi pas (b) (émettre `view_updated` avant `events_received`) :
+- côté hôte, les événements partent de façon synchrone dans `host_tick` et dans
+  `submit` (hors `_process`) ; les réordonner impose un tampon dans `MatchSession`
+  pour les deux rôles, et change un ordre documenté (`planning_screen.gd`,
+  commentaire de `_show_rejection` : « chez l'invité, les événements précèdent le
+  snapshot du même tick ») ;
+- vérifié : 027 est bien indépendant de l'ordre — un refus ne change pas l'état,
+  donc `ViewSignature.of(MatchSession.view())` vaut la même chose avant et après
+  la vue du tick — mais (b) ne dispense pas de donner un journal à l'écran de
+  jugement, ni d'en donner un à la planification. (b) coûte plus (couche session
+  + deux rôles) pour le même résultat ; (a) tient en une dizaine de lignes dans
+  la coquille, sans toucher `net/` ni `core/`.
+
+L'écran de jugement reçoit un journal « Événements » : un événement tiré sur le
+dernier tick d'exécution y est lisible, et c'est un fait qui a touché le plat jugé.
+`core/` est inchangé : le cœur tire légitimement des événements dans les deux phases.
+
+### Fichiers
+- `presentation/scenes/match.gd` : tampon `_pending_events`, relais au nouvel écran.
+- `presentation/scenes/planning_screen.gd` : journal « Événements » (`_events`),
+  `show_events` ; le refus garde son label.
+- `presentation/scenes/execution_screen.gd` : `show_events` extrait de
+  `_on_events_received`.
+- `presentation/scenes/judgment_screen.gd` : journal « Événements », abonnement à
+  `events_received`, `show_events`.
+- `presentation/view_models/execution_presenter.gd` : commentaire de
+  `event_lines`, désormais partagé par les trois écrans (réutilisé tel quel,
+  comme `ExecutionScreen` réutilise déjà `PlanningPresenter.hand_rows`).
+
+### Tests
+`tests/test_food_wars_029_evenements_annonces.gd` (8 tests, contenu de la fixture
+augmenté localement d'un événement `rumeur` fenêtré planning) : tirage en planning
+par le cœur ; annonce sur l'écran de planning côté hôte et côté invité (trames
+réelles injectées dans `WebSocketTransport`), persistance à la frame suivante ;
+refus non confondu avec un événement ; événement du tick EXÉCUTION → JUGEMENT
+lisible sur l'écran de jugement (hôte et invité) ; événement du tick PLANNING →
+EXÉCUTION lisible sur l'écran d'exécution ; pas de doublon aux frames suivantes.
+Avant correction : 6 échecs sur 8. Après : suite complète 50 scripts, 409 tests,
+406 passent, 0 échec, 3 en attente.
+
+## Vérification
+
+Vérification IVVQ regroupée en fin de lot (run backlog du 2026-12-15) : le ticket
+passe directement en revue de code.
