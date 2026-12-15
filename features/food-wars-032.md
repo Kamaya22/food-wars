@@ -2,7 +2,7 @@
 id: food-wars-032
 title: 'assert_string_contains : cinq appels passent leur message explicatif dans le paramètre match_case'
 type: bug
-status: review
+status: done
 priority: low
 tags: [tests, gut, outillage]
 project: food-wars
