@@ -125,8 +125,8 @@ func test_l_ecran_de_planning_n_annonce_pas_un_refus_comme_un_evenement():
     MatchSession.submit(PlanningPresenter.add_ingredient("inexistant"))
     var screen: PlanningScreen = shell._screen
     assert_eq(_lines(screen), [], "un refus n'est pas un événement du hasard")
-    assert_string_contains(screen._rejection.text, "Action refusée",
-        "le refus garde son propre label (food-wars-027)")
+    assert_true(screen._rejection.text.contains("Action refusée"),
+        "le refus garde son propre label (food-wars-027), vu : %s" % screen._rejection.text)
 
 # =============================================================================
 # Cas voisin — l'événement tiré sur le tick qui change d'écran

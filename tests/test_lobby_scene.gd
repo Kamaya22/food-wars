@@ -117,8 +117,8 @@ func test_l_autoload_match_session_est_actif_et_charge_le_contenu_de_production(
         # Clone frais (food-wars-025) : l'état « injouable » est FIGÉ, plus masqué
         # par un pending() — le boot doit l'avoir retenu, avec sa raison.
         assert_null(_prod_db.match_config, "aucune config de match sans content.json")
-        assert_string_contains(_prod_problem, "fichier introuvable",
-            "la raison du chargeur survit jusqu'à MatchSession")
+        assert_true(_prod_problem.contains("fichier introuvable"),
+            "la raison du chargeur survit jusqu'à MatchSession, vu : %s" % _prod_problem)
         return
     assert_eq(_prod_problem, "", "le contenu compilé se charge sans erreur")
     assert_gt(_prod_db.ingredients.size(), 0, "le contenu de production est chargé au boot")

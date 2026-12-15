@@ -117,8 +117,8 @@ func test_critere3_le_plat_adverse_n_est_pas_une_copie_du_mien():
         if parts.size() == 2 and not String(parts[0]).ends_with(String(parts[1])):
             differing += 1
     assert_gt(differing, 0, "les deux colonnes doivent pouvoir différer")
-    assert_string_contains(s._dishes.get_item_text(1), "adversaire 6",
-        "le sucre du plat adverse remonte bien jusqu'à l'écran")
+    assert_true(s._dishes.get_item_text(1).contains("adversaire 6"),
+        "le sucre du plat adverse remonte bien jusqu'à l'écran, vu : %s" % s._dishes.get_item_text(1))
 
 func test_critere3_avant_le_jugement_l_ecran_n_annonce_aucun_verdict():
     var s := _screen()
