@@ -2,7 +2,7 @@
 id: food-wars-035
 title: 'Perte de la connexion locale au relais affichée comme « L''adversaire ne s''est pas reconnecté dans la fenêtre de 30 s »'
 type: bug
-status: review
+status: done
 priority: low
 tags: [reseau, presentation, diagnostic]
 project: food-wars
@@ -110,3 +110,50 @@ Hors périmètre : une fermeture du socket AVANT `room_ready` n'est toujours ann
 
 Vérification IVVQ regroupée en fin de lot (run backlog du 2026-12-15) : le ticket
 passe directement en revue de code.
+
+## Revue (2026-12-15)
+
+Verdict : **validé → done**. Revue de `git diff master...HEAD` (HEAD `4a9dada`).
+
+**Critères d'acceptation.**
+- [x] Socket local fermé après `room_ready` → `transport_lost` → `relay_lost` →
+      « Connexion au relais perdue. », pour l'hôte ET pour l'invité (plus de
+      `host_disconnected` mensonger côté invité).
+- [x] `room_closed` → `peer_disconnected` → `peer_lost` → message de la fenêtre de
+      30 s inchangé ; `host_left` → `host_disconnected` inchangé ; `peer_left` reste
+      une pause.
+- [x] Régression : vrai `WebSocketTransport` fermé par `SilentRelay.stop()`, texte de
+      l'écran de fin vérifié dans la coquille. Contre-épreuve faite : avec l'ancien
+      `net/websocket_transport.gd`, 3 des 11 tests de 035 échouent (transport, hôte,
+      invité).
+
+**Points vérifiés.**
+- Consommateurs : seul `NetSession` écoute `peer_disconnected` (deux rôles) ; les deux
+  rôles écoutent `transport_lost`. `match_session.gd` relaie `session_aborted` tel quel ;
+  `lobby.gd` affiche la raison brute ; `scripts/net_smoke.gd` n'écoute aucune fin de
+  session (inchangé). Aucun test ne s'appuyait sur `host_disconnected` venu d'une
+  fermeture de socket ; `test_net_session.gd` (drop → `peer_lost`/`host_disconnected`)
+  et `test_websocket_transport.gd` (`room_closed` → `peer_disconnected`) intacts.
+- 033 : les deux assertions gardent leur intention (le socket tombé clôt la session) et
+  figent désormais la bonne raison ; ce n'est pas un affaiblissement.
+- Coquille : `relay_lost` passe par `_on_session_ended`, qui pose `_ended` comme pour
+  les autres raisons. Aucune pause/reprise ne peut suivre : `_peer` est nul, `poll()`
+  n'émet plus rien.
+- `ITransport` : les signaux sont hérités de la classe de base ; les deux
+  implémentations ont donc `transport_lost` sans le redéclarer.
+- food-wars-036 : ordre émission / `_peer = null` inchangé ; un gestionnaire qui
+  appelle `leave()` fait `close()` (peer nul), le `_peer = null` qui suit est sans effet.
+  Le risque de réentrance reste dans la boucle `STATE_OPEN` de `_dispatch`, que ce
+  changement ne touche pas.
+- Suite : Scripts 54 (= `ls tests/test_*.gd`), 444 tests, 441 réussis, 0 échec,
+  3 en attente (contenu compilé absent).
+
+**Non bloquant.**
+- `net/websocket_transport.gd:72` : la condition `opponent_id != ""` a disparu ; une
+  `room_ready` sans `opponent_id` annonce désormais la perte du relais. Correct.
+- `presentation/scenes/match.gd:134-140` : `_on_session_paused` / `_on_session_resumed`
+  ne testent pas `_ended` (antérieur, inatteignable après `relay_lost`).
+- Le banc ferme un socket en `STATE_CONNECTING` et non `STATE_OPEN` ; même branche de
+  `poll()`, acceptable.
+- Orphelins GUT dans le test hôte (écrans libérés par `queue_free`), motif déjà présent
+  dans 024 et 029.
