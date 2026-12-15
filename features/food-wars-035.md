@@ -2,7 +2,7 @@
 id: food-wars-035
 title: 'Perte de la connexion locale au relais affichée comme « L''adversaire ne s''est pas reconnecté dans la fenêtre de 30 s »'
 type: bug
-status: testing
+status: review
 priority: low
 tags: [reseau, presentation, diagnostic]
 project: food-wars
@@ -105,3 +105,8 @@ qui reste une pause, `drop()` en mémoire qui reste `peer_lost` /
 
 Hors périmètre : une fermeture du socket AVANT `room_ready` n'est toujours annoncée
 à personne, le lobby attend donc sans fin. Comportement inchangé.
+
+## Vérification
+
+Vérification IVVQ regroupée en fin de lot (run backlog du 2026-12-15) : le ticket
+passe directement en revue de code.
